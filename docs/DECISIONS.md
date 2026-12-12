@@ -1,0 +1,162 @@
+# Decisiones de arquitectura (ADR)
+
+Formato: contexto, decisión y consecuencias. Una ADR aceptada no se edita: se reemplaza con otra nueva.
+
+---
+
+## ADR-001 — Monorepo modular; los módulos solo hablan por contratos
+
+**Contexto.** La plataforma tiene varios clientes, y cada uno recibe un build con sus módulos aprobados. Un módulo debe poder borrarse sin romper a los demás.
+
+**Decisión.**
+- Un solo repo: `app/` (shell), `packages/core` (`cobro_core`), `modules/` y `modules_mock/`, `backend/`, `infra/`, `tools/`, `clients/` y `docs/`.
+- Un módulo solo importa `cobro_core`. Los contratos (`ClientesContract`, `RevisionContract`…) viven en `packages/core/lib/src/contracts`.
+- Cada módulo declara `id`, `version`, `dependsOn`, `provides`, `requires`, `permissions` y `supportsOffline`, tanto en `module.yaml` como en su clase `AppModule`. Una prueba de cada módulo verifica que los dos coinciden (`ManifiestoModulo.diferenciasCon`).
+- El id del módulo es independiente del nombre de su paquete: `clientes_mock` tiene id `clientes`. El módulo real usará el mismo id y quien depende de `clientes` no cambia.
+
+**Consecuencias.** El build tool valida el grafo antes de compilar. En runtime, `RegistroModulos` valida otra vez: si algo no cuadra muestra una pantalla de error y nunca crashea. Sin pub workspaces, porque cada paquete se resuelve por `path`: así borrar una carpeta de módulo solo exige regenerar.
+
+---
+
+## ADR-002 — SQLCipher con los build hooks de `sqlite3` 3.x (y Flutter 3.50)
+
+**Contexto.** El prompt exige Drift + SQLCipher y verificar que funcione en Windows. `sqlcipher_flutter_libs` quedó en EOL (0.7.0+eol): `sqlite3` 3.x trae binarios precompilados de SQLite, SQLite3MultipleCiphers y SQLCipher para todas las plataformas nativas, vía *build hooks*. Eso requiere Dart ≥ 3.10, y la máquina tenía Flutter 3.35 (Dart 3.9).
+
+**Decisión.**
+- Flutter estable 3.50.3 (Dart 3.14). El SDK global se actualizó con autorización del usuario.
+- `hooks.user_defines.sqlite3.source: sqlcipher` en el `pubspec.yaml` de la app, del core y de los módulos (cada paquete con pruebas lo necesita).
+- La base local se abre con una clave cruda de 256 bits (`PRAGMA key = "x'…'"`). La clave vive solo en `flutter_secure_storage`.
+- `configurarCifrado` verifica `PRAGMA cipher_version`: si se cargó SQLite sin cifrado, la base **no se abre** (`SqlCipherNoDisponible`).
+
+**Verificación.** En Windows x64, el binario es `cipher_version = 4.21.0 community`. El archivo no tiene cabecera SQLite en claro, sin clave no se lee y con clave sí. Lo cubre `packages/core/test/boveda_test.dart`, que corre en la VM del host (Windows).
+
+**Consecuencias.** No hace falta una alternativa a SQLCipher. Queda pendiente verificar en un dispositivo Android real y en un build Windows de la app (ver deuda técnica).
+
+---
+
+## ADR-003 — Una base PostgreSQL por cliente, con un rol propio
+
+**Contexto.** Los datos son muy sensibles. Un token del cliente A nunca debe tocar datos de B.
+
+**Decisión.**
+- La base de control `cobro_control` tiene `tenants`, `tenant_modules`, `superadmins` y `builds`.
+- Cada cliente tiene la base `cobro_t_<slug>` y un rol del mismo nombre, con `CONNECT` **solo** sobre su base (`REVOKE ALL … FROM PUBLIC`).
+- La API resuelve el cliente desde el claim `tid` del JWT firmado y usa un pool por cliente, autenticado con el rol de ese cliente.
+- En cada petición se verifica, en la base del cliente, que el usuario y el dispositivo del token existan, estén activos y no estén revocados.
+- La API lee la base de control con el rol `cobro_api_control`, que solo tiene `SELECT` sobre `tenants` y `tenant_modules`.
+
+**Consecuencias.** El aislamiento no depende solo del código: aun con un bug, el rol de A no puede conectarse a la base de B. La prueba `aislamiento.test.ts` lo demuestra. Las migraciones corren como superusuario al arrancar la API y en `crear-cliente` (ver deuda: separar el migrador).
+
+---
+
+## ADR-004 — Contraseñas de los roles de cliente derivadas con HMAC
+
+**Contexto.** Cada pool por cliente necesita una contraseña. Guardarla en la base de control la expondría en backups y lecturas.
+
+**Decisión.** `password(rol) = base64url(HMAC-SHA256(TENANT_DB_PASSWORD_SECRET, rol))`. No se guarda en ningún lado. Los backups se hacen con `pg_dumpall --globals-only --no-role-passwords`. Al arrancar, la API re-aplica `ALTER ROLE … PASSWORD` para cada cliente; eso también repara los roles después de un restore.
+
+**Consecuencias.** Rotar `TENANT_DB_PASSWORD_SECRET` exige reiniciar la API (re-deriva todo). Si el secreto se filtra, se filtran todos los roles del servidor de ese país: se trata igual que `POSTGRES_PASSWORD`.
+
+---
+
+## ADR-005 — Autenticación detrás de `AuthProvider`; tokens independientes del método
+
+**Contexto.** El login definitivo se decidirá después y no debe tocar los módulos.
+
+**Decisión.**
+- **API:** la interfaz `AuthProvider` (`metodo`, `credenciales` como esquema zod, `autenticar(db, cred)`) tiene una implementación provisional, `PasswordAuthProvider`, con argon2id (m=19 MiB, t=2, p=1) y tiempo constante para usuarios inexistentes. `/auth/login` recibe `{tenant, metodo, credenciales, dispositivo}`.
+- **App:** la interfaz `AuthProvider` (`metodo`, `construirFormulario`) tiene la implementación `PasswordAuthProvider`. Cambiar de método es cambiar una línea en `app/lib/main.dart`.
+- **Tokens:**
+  - El access token es un JWT HS256 de 15 min con `sub`, `tid` y `did`, y vive solo en memoria en la app.
+  - El refresh token es aleatorio de 256 bits, rotativo, ligado al dispositivo y guardado como SHA-256.
+  - Reutilizar un refresh token ya usado revoca toda su familia.
+- **Dispositivos:** revocar uno invalida sus refresh tokens y, como cada petición verifica el dispositivo, también sus access tokens desde ese momento. La app recibe `dispositivo_revocado`, borra la clave de la base local (el archivo queda ilegible y se elimina) y descarta su id de dispositivo.
+- **Rate limit:** el login se limita por IP + cliente (`LOGIN_RATE_MAX` por `LOGIN_RATE_WINDOW`).
+
+**Consecuencias.** Los permisos se leen de la base en cada petición, no del token: un cambio de rol aplica de inmediato. Un nuevo método (OTP, OIDC…) es otra implementación en la API y otra en la app.
+
+---
+
+## ADR-006 — Auditoría append-only con triggers genéricos
+
+**Decisión.**
+- La tabla `auditoria` tiene triggers que bloquean `UPDATE`, `DELETE` y `TRUNCATE`, incluso para el superusuario. El rol del cliente no tiene esos privilegios.
+- `cobro_registrar_tabla(tabla, ignorar[])` agrega el trigger `cobro_auditar` y el de `ultima_interaccion` a cualquier tabla de negocio. Los módulos lo llaman en sus migraciones.
+- El diff guarda **solo los nombres de los campos** que cambiaron, nunca valores.
+- El actor (usuario y dispositivo) llega a los triggers con `set_config('cobro.usuario_id', …, true)` dentro de la transacción de cada petición (`conTransaccion`).
+- Las lecturas sensibles usan `auditarLectura()`, por ejemplo al descargar un archivo. Los eventos de auth también se registran.
+
+**Consecuencias.** No hay datos sensibles en la auditoría. Para saber *qué valor* cambió hará falta otra solución (por ejemplo, historial cifrado por tabla) si se pide.
+
+---
+
+## ADR-007 — Catálogo de módulos del backend = unión de los clientes del mismo servidor
+
+**Contexto.** El prompt pide que el build tool genere `backend/core/modules.generated.ts` a partir del yaml del cliente. Pero un servidor por país atiende a **varios** clientes, cada uno con sus módulos.
+
+**Decisión.** Al construir `clients/X.yaml`, el build tool genera el catálogo con la **unión** de los módulos de todos los `clients/*.yaml` que tienen el mismo `server_url`. También genera `modulosPorTenant`, que `crear-cliente` usa para llenar `tenant_modules`. Cada cliente solo ve sus módulos: la API exige el módulo en `tenant_modules` y además el permiso.
+
+**Consecuencias.** Si dos clientes del mismo servidor piden versiones distintas de un módulo, el build falla con un mensaje claro: un servidor sirve una sola versión de cada módulo.
+
+---
+
+## ADR-008 — Build tool: script Dart sin extensión y `pubspec.yaml` en la raíz
+
+**Contexto.** El comando pedido es `dart run tools/build_client clients/demo.yaml`. `dart run` acepta un archivo (aunque no tenga extensión), pero no un directorio.
+
+**Decisión.**
+- `tools/build_client` es un script Dart sin extensión. La lógica vive en `tools/src/build_client/` y las pruebas en `tools/test/`.
+- La raíz del repo es el paquete `cobro_tools` (dependencias `yaml` y `path`).
+- `module.yaml` agrega el campo `entry`: la clase `AppModule` que exporta `package:<paquete>/<paquete>.dart`.
+- La app se marca por plataforma con archivos generados que los nativos ya incluyen:
+  - Android: `android/cobro_build.properties`.
+  - Windows: `windows/runner/cobro_build.h` y `windows/cobro_build.cmake`.
+  - iOS: `ios/Flutter/CobroBuild.xcconfig`.
+  - Los íconos se generan con `flutter_launcher_icons`.
+
+**Consecuencias.** Todo se valida antes de escribir el primer archivo. Si algo falla, no se escribe nada.
+
+---
+
+## ADR-009 — `material_ui` en lugar de `package:flutter/material.dart`
+
+**Contexto.** Flutter 3.47+ marca `package:flutter/material.dart` como deprecado y apunta al paquete `material_ui`. La regla 7 exige un `flutter analyze` sin avisos.
+
+**Decisión.** Core, app y módulos importan `package:material_ui/material_ui.dart`.
+
+**Consecuencias.** Un módulo nuevo debe declarar la dependencia `material_ui` (está en la plantilla).
+
+---
+
+## ADR-010 — Textos de la UI en clases Dart constantes por paquete
+
+**Decisión.** `TextosCore` (core y shell) y una clase `Textos<Modulo>` por módulo. Ningún widget lleva strings sueltos. No se usa ARB/intl porque por ahora hay un solo idioma (español).
+
+**Consecuencias.** Migrar a `intl`/ARB más adelante es mecánico: las claves ya están centralizadas.
+
+---
+
+## ADR-011 — Sync base: almacén versionado genérico, el servidor gana
+
+**Decisión.**
+- **App:** tabla `outbox` en la base cifrada, con ids UUIDv7 generados en el cliente. `MotorSync` envía solo las operaciones de módulos con `supportsOffline = true` y guarda el cursor de pull en `ajustes`.
+- **API:** `/sync/push` es idempotente por id de operación (tabla `sync_ops`). Cada entidad tiene una `version`: si `version_base` no coincide, responde `conflicto` con la versión del servidor y la app la adopta. `/sync/pull?cursor=` lee el diario `sync_cambios`. Solo participan los módulos con `tenant_modules.offline = true`.
+- Un módulo puede registrar su propio `ManejadorSync`. Si no, se usa el almacén genérico `sync_registros`.
+
+**Consecuencias.** El almacén genérico guarda `datos` como `jsonb`. Los módulos reales con datos sensibles deberían registrar un manejador propio con sus tablas tipadas.
+
+---
+
+## ADR-012 — Backups: `pg_dump` por base + restic
+
+**Decisión.** El contenedor `backup` (perfil `tools`, imagen postgres:16 + restic) toma `globals.sql` sin contraseñas, un `pg_dump -Fc` de cada base `cobro_*` y `/data`, y lo sube a un repositorio restic cifrado (`RESTIC_PASSWORD`). Retención: 7 diarios, 4 semanales y 12 mensuales (`--prune`). El restore reemplaza las bases y copia los archivos.
+
+**Consecuencias.** La prueba automática es `infra/scripts/test-backup-restore.sh`. Después de un restore hay que reiniciar la API (re-deriva los roles). El restore de archivos no borra los creados después del snapshot.
+
+---
+
+## ADR-013 — Pruebas del backend contra el PostgreSQL de docker-compose
+
+**Decisión.** `docker-compose.dev.yml` expone PostgreSQL **solo** en `127.0.0.1:${PG_DEV_PORT}`. Vitest lee `infra/.env` y cada prueba crea clientes temporales (`p<hex>`) que luego borra. En desarrollo, `COMPOSE_FILE` en `.env` incluye el override.
+
+**Consecuencias.** Para correr las pruebas, el stack debe estar arriba. En producción no se usa el override y PostgreSQL no tiene puerto publicado.
