@@ -25,12 +25,19 @@ class PantallaInicio extends ConsumerWidget {
               tooltip: TextosCore.sincronizar,
               icon: const Icon(Icons.sync),
               onPressed: () async {
+                String? aviso;
                 try {
                   await motor.sincronizar();
+                } on ErrorConexion {
+                  aviso = TextosCore.sinConexion;
+                } on ErrorApi catch (e) {
+                  // Dispositivo revocado: la sesión ya se cerró y la pantalla de login lo explica.
+                  if (e.codigo != 'dispositivo_revocado') aviso = TextosCore.errorInesperado;
                 } on Exception {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(TextosCore.sinConexion)));
-                  }
+                  aviso = TextosCore.errorInesperado;
+                }
+                if (aviso != null && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(aviso)));
                 }
               },
             ),
