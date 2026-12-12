@@ -39,7 +39,7 @@ for dump in "$DUMP_DIR"/*.dump; do
   dropdb --if-exists "$db"
   createdb "$db"
   pg_restore -d "$db" --no-owner --role="$PGUSER" --exit-on-error "$dump"
-  # Restaurar permisos: el propietario de la base de cliente es su rol.
+  # Restaurar CONNECT: solo el rol del cliente (mismo nombre que su base) puede conectarse.
   if psql -d postgres -At -c "SELECT 1 FROM pg_roles WHERE rolname = '$db'" | grep -q 1; then
     psql -d postgres -q -c "REVOKE ALL ON DATABASE \"$db\" FROM PUBLIC; GRANT CONNECT ON DATABASE \"$db\" TO \"$db\";"
   fi

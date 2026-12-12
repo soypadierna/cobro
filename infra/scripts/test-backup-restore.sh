@@ -3,6 +3,7 @@
 # Requiere el stack levantado (docker compose up -d) y infra/.env.
 # Uso: infra/scripts/test-backup-restore.sh
 set -euo pipefail
+export MSYS_NO_PATHCONV=1  # Git Bash en Windows: no traducir rutas del contenedor
 cd "$(dirname "$0")/.."
 
 DB=cobro_t_bkptest

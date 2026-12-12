@@ -21,9 +21,7 @@
 		format filter {
 			wrap json
 			fields {
-				request>uri query {
-					delete
-				}
+				request>uri regexp "\?.*$" "?[omitido]"
 				request>headers delete
 				resp_headers delete
 			}
