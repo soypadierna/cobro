@@ -1,0 +1,15 @@
+# Cliente de demostración. Un yaml por cliente: dart run tools/build_client clients/demo.yaml
+slug: demo
+app_name: Cobro Demo
+# Provisional: com.cobro.<slug> hasta que se defina el dominio.
+package_id: com.cobro.demo
+# Servidor del país (un servidor por país). En desarrollo: Caddy local.
+server_url: https://localhost
+logo: assets/demo/logo.png
+icon: assets/demo/icon.png
+# Opcional: tokens de color del tema (ver packages/core/lib/src/theme/tokens.dart).
+theme_overrides: {}
+# Módulos aprobados (nombre del paquete en modules/ o modules_mock/).
+modules:
+  - clientes_mock
+  - revision_mock

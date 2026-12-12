@@ -1,0 +1,9 @@
+# GENERADO por tools/build_client. NO EDITAR A MANO.
+flutter_launcher_icons:
+  image_path: "C:/Developments/cobro/clients/assets/demo/icon.png"
+  android: true
+  ios: true
+  remove_alpha_ios: true
+  windows:
+    generate: true
+    icon_size: 256

@@ -1,0 +1,32 @@
+// Build tool de Cobro (script Dart sin extensión).
+//
+//   dart run tools/build_client clients/demo.yaml [--sin-pub-get] [--sin-iconos]
+//
+// Lee los módulos aprobados del cliente, valida dependencias y contratos, y genera:
+//   app/lib/modules.g.dart, app/lib/build_config.g.dart (SERVER_URL, TENANT_SLUG, nombre),
+//   dependencias de módulos en app/pubspec.yaml, branding por plataforma y
+//   backend/core/modules.generated.ts.
+// Si algo no cuadra, falla con un mensaje claro y no escribe nada.
+import 'dart:io';
+
+import 'src/build_client/build_client.dart';
+
+Future<void> main(List<String> args) async {
+  final posicionales = args.where((a) => !a.startsWith('--')).toList();
+  if (posicionales.length != 1) {
+    stderr.writeln('Uso: dart run tools/build_client clients/<slug>.yaml [--sin-pub-get] [--sin-iconos]');
+    exit(64);
+  }
+  try {
+    final r = await construirCliente(
+      raiz: Directory.current.path,
+      rutaYaml: posicionales.single,
+      pubGet: !args.contains('--sin-pub-get'),
+      iconos: !args.contains('--sin-iconos'),
+    );
+    stdout.writeln(r);
+  } on ErrorBuild catch (e) {
+    stderr.writeln(e);
+    exit(1);
+  }
+}

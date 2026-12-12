@@ -3,8 +3,30 @@
 
 import type { ModuloBackend, ModuloCatalogo } from './src/modules/tipos.js';
 
-export const catalogoModulos: ModuloCatalogo[] = [];
+export const catalogoModulos: ModuloCatalogo[] = [
+  {
+    id: "clientes",
+    paquete: "clientes_mock",
+    version: "0.1.0",
+    offline: true,
+    dependsOn: [],
+    permisos: ["clientes.ver"],
+    backend: false,
+  },
+  {
+    id: "revision",
+    paquete: "revision_mock",
+    version: "0.1.0",
+    offline: false,
+    dependsOn: ["clientes"],
+    permisos: ["revision.ver", "revision.decidir"],
+    backend: false,
+  },
+];
 
-export const modulosPorTenant: Record<string, string[]> = {};
+export const modulosPorTenant: Record<string, string[]> = {
+  demo: ["clientes", "revision"],
+};
 
-export const modulosBackend: Record<string, ModuloBackend> = {};
+export const modulosBackend: Record<string, ModuloBackend> = {
+};
