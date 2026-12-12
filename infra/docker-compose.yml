@@ -1,0 +1,105 @@
+name: cobro
+
+# Stack de un servidor por país. Todos los países usan este mismo archivo.
+# Secretos: infra/.env (ver .env.example). Nada sensible aquí.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?falta POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?falta POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-cobro_control}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [interna]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build:
+      context: ../backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PG_HOST: postgres
+      PG_PORT: "5432"
+      PORT: "3000"
+    volumes:
+      - ${COBRO_DATA_HOST:-./data}:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [interna]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 10
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      API_DOMAIN: ${API_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [interna]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Placeholder del servicio de OCR (vacío en la Fase 0).
+  ocr:
+    build:
+      context: ./ocr
+    restart: unless-stopped
+    networks: [interna]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Herramienta de backup/restore (no corre con "up": se invoca con "run").
+  backup:
+    build:
+      context: ./backup
+    profiles: ["tools"]
+    env_file: .env
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+    volumes:
+      - ${COBRO_DATA_HOST:-./data}:/data
+      - ${COBRO_BACKUP_HOST:-./backups}:/backups
+      - ./scripts:/scripts:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [interna]
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
+
+networks:
+  interna:

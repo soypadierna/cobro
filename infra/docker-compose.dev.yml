@@ -1,0 +1,7 @@
+# Solo desarrollo y pruebas: expone PostgreSQL en 127.0.0.1 para correr las
+# pruebas del backend desde el host. NO usar en producción.
+# Uso: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:${PG_DEV_PORT:-55432}:5432"

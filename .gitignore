@@ -1,0 +1,33 @@
+# Secretos
+.env
+*.env
+!.env.example
+*.pem
+*.key
+
+# Node
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Dart / Flutter
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+pubspec_overrides.yaml
+*.iml
+.idea/
+.vscode/
+
+# Datos locales de desarrollo
+infra/data/
+infra/backups/
+*.db
+*.sqlite
+
+# SO
+.DS_Store
+Thumbs.db
