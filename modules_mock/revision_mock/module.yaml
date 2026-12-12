@@ -1,0 +1,15 @@
+# Mock del módulo "revision": implementa RevisionContract y permite simular decisiones.
+# Depende del módulo "clientes" (usa ClientesContract para mostrar la evaluación del solicitante).
+id: revision
+version: 0.1.0
+entry: RevisionMockModule
+depends:
+  - clientes
+provides:
+  - RevisionContract
+requires:
+  - ClientesContract
+permissions:
+  - revision.ver
+  - revision.decidir
+offline: false
