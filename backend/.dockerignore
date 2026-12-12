@@ -1,0 +1,6 @@
+node_modules
+dist
+coverage
+core/test
+**/*.test.ts
+.env

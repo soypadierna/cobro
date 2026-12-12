@@ -1,0 +1,36 @@
+{
+  "name": "cobro-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cobro — API de la plataforma modular de créditos",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "start": "node dist/core/src/server.js",
+    "dev": "tsx watch core/src/server.ts",
+    "crear-cliente": "node dist/core/src/cli/crear-cliente.js",
+    "retencion": "node dist/core/src/cli/retencion.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fastify/multipart": "^10.1.9",
+    "@fastify/rate-limit": "^11.3.0",
+    "@node-rs/argon2": "^2.2.2",
+    "fastify": "^5.12.9",
+    "jose": "^6.3.1",
+    "pg": "^8.23.1",
+    "uuid": "^14.0.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
