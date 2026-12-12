@@ -18,7 +18,8 @@ Future<String> construirCliente({
   bool iconos = true,
 }) async {
   final ruta = p.isAbsolute(rutaYaml) ? rutaYaml : p.join(raiz, rutaYaml);
-  final cliente = ConfigCliente.leer(ruta);
+  String mostrar(String r) => p.isWithin(raiz, r) ? p.relative(r, from: raiz) : r;
+  final cliente = ConfigCliente.leer(ruta, mostrar: mostrar(ruta));
   final modulos = resolverModulos(raiz, cliente);
   validarModulos(cliente, modulos);
   final ordenados = ordenTopologico(modulos);
@@ -29,7 +30,7 @@ Future<String> construirCliente({
   final dirClientes = Directory(p.dirname(ruta));
   for (final f in dirClientes.listSync().whereType<File>().where((f) => f.path.endsWith('.yaml'))) {
     if (p.equals(f.path, ruta)) continue;
-    final otro = ConfigCliente.leer(f.path);
+    final otro = ConfigCliente.leer(f.path, mostrar: mostrar(f.path));
     if (otro.serverUrl != cliente.serverUrl) continue;
     final mods = resolverModulos(raiz, otro);
     validarModulos(otro, mods);

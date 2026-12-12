@@ -51,8 +51,9 @@ class ConfigCliente {
   /// Nombres de paquete de los módulos aprobados (ej. clientes_mock).
   final List<String> modulos;
 
-  static ConfigCliente leer(String ruta) {
-    final f = File(ruta);
+  static ConfigCliente leer(String rutaArchivo, {String? mostrar}) {
+    final f = File(rutaArchivo);
+    final ruta = (mostrar ?? rutaArchivo).replaceAll(r'\', '/');
     if (!f.existsSync()) throw ErrorBuild(['No existe $ruta']);
     final dir = p.dirname(f.absolute.path);
     final problemas = <String>[];
@@ -76,7 +77,7 @@ class ConfigCliente {
     if (slug.isNotEmpty && !_slugRe.hasMatch(slug)) {
       problemas.add('$ruta: slug "$slug" inválido (minúsculas y dígitos, empieza con letra)');
     }
-    final esperado = p.basenameWithoutExtension(ruta);
+    final esperado = p.basenameWithoutExtension(rutaArchivo);
     if (slug.isNotEmpty && slug != esperado) problemas.add('$ruta: el slug debe coincidir con el nombre del archivo ($esperado)');
 
     final packageId = texto('package_id', defecto: 'com.cobro.$slug');
