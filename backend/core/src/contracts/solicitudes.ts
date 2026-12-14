@@ -50,13 +50,15 @@ export interface EventoSolicitud {
 }
 
 /**
- * Detalle completo. Incluye datos sensibles descifrados (cédula, fecha de nacimiento): quien
+ * Detalle completo. Incluye datos sensibles descifrados (cédula, fecha de nacimiento, teléfono): quien
  * los muestre por la API debe exigir permiso y auditar la lectura.
  */
 export interface DetalleSolicitud extends ResumenSolicitud {
   clienteId: string | null;
   cedula: string;
   fechaNacimiento: string;
+  /** E.164. null solo en solicitudes anteriores al campo (ADR-018). */
+  telefono: string | null;
   metodo: string;
   fiadorClienteId: string | null;
   nota: string | null;

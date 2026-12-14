@@ -13,6 +13,8 @@ export const esquemaConfig = z
     monto_maximo: z.number().int().positive(),
     /** País del documento de identidad: elige el extractor (ExtractorDocumento) en la app. */
     pais_documento: z.enum(['CO', 'CR']),
+    /** País por defecto del teléfono del solicitante (prefijo y validación). */
+    pais_telefono: z.enum(['CO', 'CR']),
   })
   .strict()
   .refine((c) => c.monto_minimo <= c.monto_maximo, { message: 'no puede superar monto_maximo', path: ['monto_minimo'] })

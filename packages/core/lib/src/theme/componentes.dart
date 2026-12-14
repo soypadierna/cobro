@@ -2,6 +2,7 @@ import 'package:flutter/services.dart' show TextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
 import '../textos/textos_core.dart';
+import 'componentes_datos.dart';
 import 'tokens.dart';
 
 // Componentes compartidos del sistema visual (ADR-017). Los módulos arman sus pantallas con
@@ -121,6 +122,29 @@ class CobroScaffoldModal extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final e = t.espacios;
+    final cerrar = alCerrar ?? () => Navigator.of(context).maybePop();
+    final tituloGrande = Semantics(
+      header: true,
+      child: Text(titulo, style: t.tipografia.tituloPantalla.copyWith(color: t.colores.texto)),
+    );
+    // Modal: título a la izquierda y el botón cerrar (pequeño) a la derecha, en una sola fila.
+    // Con [volver]: botón atrás arriba y el título debajo.
+    final encabezado = volver
+        ? Row(
+            children: [
+              CobroBotonIcono(icono: Icons.arrow_back_rounded, etiqueta: TextosCore.volver, alPresionar: cerrar),
+              const Spacer(),
+              ?accion,
+            ],
+          )
+        : Row(
+            children: [
+              Expanded(child: tituloGrande),
+              SizedBox(width: e.sm),
+              if (accion != null) ...[accion!, SizedBox(width: e.s)],
+              CobroBotonCircular(forma: CobroForma.cruz, etiqueta: TextosCore.cerrar, alPresionar: cerrar),
+            ],
+          );
     return Scaffold(
       backgroundColor: t.colores.fondo,
       body: SafeArea(
@@ -129,39 +153,26 @@ class CobroScaffoldModal extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: EdgeInsets.only(top: e.s),
-                child: Row(
-                  children: [
-                    CobroBotonIcono(
-                      icono: volver ? Icons.arrow_back_rounded : Icons.close_rounded,
-                      etiqueta: volver ? TextosCore.volver : TextosCore.cerrar,
-                      alPresionar: alCerrar ?? () => Navigator.of(context).maybePop(),
-                    ),
-                    const Spacer(),
-                    ?accion,
-                  ],
-                ),
+                padding: EdgeInsets.only(top: volver ? e.s : e.pantallaArriba),
+                child: encabezado,
               ),
               Expanded(
                 child: ListView(
-                  padding: EdgeInsets.only(top: e.l, bottom: e.l),
+                  padding: EdgeInsets.only(top: volver ? e.l : e.s, bottom: e.l),
                   children: [
-                    Semantics(
-                      header: true,
-                      child: Text(titulo, style: t.tipografia.tituloPantalla.copyWith(color: t.colores.texto)),
-                    ),
+                    if (volver) ...[tituloGrande, SizedBox(height: e.s)],
                     if (subtitulo != null) ...[
-                      SizedBox(height: e.s),
                       Text(subtitulo!, style: t.tipografia.secundario.copyWith(color: t.colores.textoSecundario)),
+                      SizedBox(height: e.s),
                     ],
-                    SizedBox(height: e.l),
+                    SizedBox(height: e.m),
                     ...hijos,
                   ],
                 ),
               ),
               if (pie != null)
                 Padding(
-                  padding: EdgeInsets.symmetric(vertical: e.m),
+                  padding: EdgeInsets.only(top: e.m, bottom: e.pantallaAbajo),
                   child: pie,
                 ),
             ],
@@ -271,140 +282,6 @@ class CobroSegmentado<T> extends StatelessWidget {
   }
 }
 
-/// Zona para agregar archivos: título, subtítulo (p. ej. lo que falta) y un botón "+".
-/// Lo agregado se muestra debajo ([hijos]).
-class CobroZonaCarga extends StatelessWidget {
-  const CobroZonaCarga({
-    super.key,
-    required this.titulo,
-    required this.alAgregar,
-    this.subtitulo,
-    this.tonoSubtitulo = CobroTono.neutro,
-    this.etiquetaAgregar = 'Agregar',
-    this.hijos = const [],
-  });
-
-  final String titulo;
-  final String? subtitulo;
-  final CobroTono tonoSubtitulo;
-  final VoidCallback? alAgregar;
-  final String etiquetaAgregar;
-  final List<Widget> hijos;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final c = t.colores;
-    return Container(
-      padding: EdgeInsets.all(t.espacios.m),
-      decoration: BoxDecoration(color: c.superficie, borderRadius: t.radios.bordeTarjeta),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Padding(
-                  padding: EdgeInsets.only(left: t.espacios.s),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(titulo, style: t.tipografia.subtitulo.copyWith(color: c.texto)),
-                      if (subtitulo != null) ...[
-                        SizedBox(height: t.espacios.xs),
-                        Text(subtitulo!, style: t.tipografia.secundario.copyWith(color: _colorTono(c, tonoSubtitulo))),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              SizedBox(width: t.espacios.m),
-              CobroBotonIcono(
-                icono: Icons.add_rounded,
-                etiqueta: etiquetaAgregar,
-                alPresionar: alAgregar,
-                primario: true,
-              ),
-            ],
-          ),
-          if (hijos.isNotEmpty) SizedBox(height: t.espacios.sm),
-          ...hijos,
-        ],
-      ),
-    );
-  }
-}
-
-/// Fila con miniatura (p. ej. un documento agregado): imagen, título, subtítulo y acción de quitar.
-class CobroFilaMiniatura extends StatelessWidget {
-  const CobroFilaMiniatura({
-    super.key,
-    required this.miniatura,
-    required this.titulo,
-    this.subtitulo,
-    this.tonoSubtitulo = CobroTono.neutro,
-    this.alTocar,
-    this.alQuitar,
-    this.etiquetaQuitar = 'Quitar',
-  });
-
-  final Widget miniatura;
-  final String titulo;
-  final String? subtitulo;
-  final CobroTono tonoSubtitulo;
-  final VoidCallback? alTocar;
-  final VoidCallback? alQuitar;
-  final String etiquetaQuitar;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final c = t.colores;
-    return InkWell(
-      onTap: alTocar,
-      borderRadius: t.radios.bordeM,
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: t.espacios.xs, horizontal: t.espacios.xs),
-        child: Row(
-          children: [
-            ClipRRect(
-              borderRadius: t.radios.bordeS,
-              child: SizedBox.square(dimension: t.medidas.miniatura, child: miniatura),
-            ),
-            SizedBox(width: t.espacios.sm),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    titulo,
-                    style: t.tipografia.cuerpo.copyWith(color: c.texto),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  if (subtitulo != null)
-                    Text(
-                      subtitulo!,
-                      style: t.tipografia.secundario.copyWith(color: _colorTono(c, tonoSubtitulo)),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                ],
-              ),
-            ),
-            if (alQuitar != null)
-              IconButton(
-                tooltip: etiquetaQuitar,
-                onPressed: alQuitar,
-                icon: Icon(Icons.close_rounded, color: c.textoSecundario, size: t.medidas.icono),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// Campo de texto (alto 64, radio 24, sin borde). [aviso] marca un dato dudoso (p. ej. baja
 /// confianza del OCR) sin bloquear; [error] sí indica un valor inválido.
 class CobroCampo extends StatelessWidget {
@@ -431,6 +308,7 @@ class CobroCampo extends StatelessWidget {
     this.prefijo,
     this.sufijo,
     this.focusNode,
+    this.pista,
   });
 
   final String etiqueta;
@@ -454,6 +332,9 @@ class CobroCampo extends StatelessWidget {
   final String? prefijo;
   final Widget? sufijo;
   final FocusNode? focusNode;
+
+  /// Placeholder. Con pista, la etiqueta queda siempre arriba (pequeña).
+  final String? pista;
 
   @override
   Widget build(BuildContext context) {
@@ -481,6 +362,9 @@ class CobroCampo extends StatelessWidget {
       cursorColor: c.primario,
       decoration: InputDecoration(
         labelText: etiqueta,
+        hintText: pista,
+        hintStyle: pista == null ? null : t.tipografia.cuerpo.copyWith(color: c.textoSecundario),
+        floatingLabelBehavior: pista == null ? null : FloatingLabelBehavior.always,
         errorText: error,
         helperText: conAviso ? aviso : ayuda,
         helperMaxLines: 3,
@@ -690,7 +574,7 @@ class CobroCasilla extends StatelessWidget {
               Expanded(
                 child: Padding(
                   padding: EdgeInsets.only(top: t.espacios.sm),
-                  child: Text(texto, style: t.tipografia.secundario.copyWith(color: t.colores.texto)),
+                  child: Text(texto, style: t.tipografia.secundario.copyWith(color: t.colores.textoSecundario)),
                 ),
               ),
             ],
@@ -791,10 +675,13 @@ class CobroMensaje extends StatelessWidget {
 
 /// Opción de [mostrarCobroHojaOpciones].
 class CobroOpcionHoja<T> {
-  const CobroOpcionHoja({required this.valor, required this.etiqueta, this.icono, this.detalle});
+  const CobroOpcionHoja({required this.valor, required this.etiqueta, this.icono, this.inicio, this.detalle});
   final T valor;
   final String etiqueta;
   final IconData? icono;
+
+  /// En lugar de [icono]: un widget al inicio (p. ej. [CobroBandera]).
+  final Widget? inicio;
   final String? detalle;
 }
 
@@ -846,7 +733,10 @@ class _FilaHoja extends StatelessWidget {
         constraints: BoxConstraints(minHeight: t.medidas.alturaFila),
         child: Row(
           children: [
-            if (opcion.icono != null) ...[
+            if (opcion.inicio != null) ...[
+              opcion.inicio!,
+              SizedBox(width: t.espacios.m),
+            ] else if (opcion.icono != null) ...[
               Icon(opcion.icono, color: c.texto, size: t.medidas.icono),
               SizedBox(width: t.espacios.m),
             ],

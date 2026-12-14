@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart';
 import 'package:google_mlkit_document_scanner/google_mlkit_document_scanner.dart';
+import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
@@ -143,10 +144,16 @@ class LectorMlKit implements LectorDocumento {
     await File(ruta).writeAsBytes(jpeg, flush: true);
     final codigos = BarcodeScanner(formats: [BarcodeFormat.pdf417, BarcodeFormat.qrCode]);
     final texto = TextRecognizer(script: TextRecognitionScript.latin);
+    // Solo la caja del rostro (para el avatar): sin puntos de referencia ni clasificación.
+    final rostros = FaceDetector(options: FaceDetectorOptions(minFaceSize: 0.05));
     try {
       final imagen = InputImage.fromFilePath(ruta);
       final barras = await codigos.processImage(imagen);
       final reconocido = await texto.processImage(imagen);
+      final caras = await rostros.processImage(imagen);
+      final cara = caras.isEmpty
+          ? null
+          : caras.reduce((a, b) => a.boundingBox.width * a.boundingBox.height >= b.boundingBox.width * b.boundingBox.height ? a : b).boundingBox;
       final lineas = [
         for (final b in reconocido.blocks)
           for (final l in b.lines) LineaOcr(l.text, l.confidence),
@@ -159,10 +166,14 @@ class LectorMlKit implements LectorDocumento {
         ],
         lineas: lineas,
         confianza: confs.isEmpty ? null : confs.reduce((a, b) => a + b) / confs.length,
+        rostro: cara == null
+            ? null
+            : RectanguloRostro(cara.left.round(), cara.top.round(), cara.width.round(), cara.height.round()),
       );
     } finally {
       await codigos.close();
       await texto.close();
+      await rostros.close();
       await _borrar(ruta);
     }
   }
@@ -185,6 +196,7 @@ class LectorServidor implements LectorDocumento {
           LineaOcr(l['texto'] as String, (l['confianza'] as num?)?.toDouble()),
       ],
       confianza: (r['confianza'] as num?)?.toDouble(),
+      rostro: RectanguloRostro.desdeJson(r['rostro']),
     );
   }
 }

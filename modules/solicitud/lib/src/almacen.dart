@@ -21,6 +21,7 @@ class SolicitudLocal {
     this.accion,
     this.clienteId,
     this.cedula = '',
+    this.telefono,
     this.nombres = '',
     this.apellidos = '',
     this.fechaNacimiento,
@@ -45,6 +46,9 @@ class SolicitudLocal {
   final String? accion;
   final String? clienteId;
   final String cedula;
+
+  /// E.164 (ADR-018).
+  final String? telefono;
   final String nombres;
   final String apellidos;
 
@@ -74,6 +78,7 @@ class SolicitudLocal {
       accion: r.read<String?>('accion'),
       clienteId: r.read<String?>('cliente_id'),
       cedula: r.read<String>('cedula'),
+      telefono: r.read<String?>('telefono'),
       nombres: r.read<String>('nombres'),
       apellidos: r.read<String>('apellidos'),
       fechaNacimiento: r.read<String?>('fecha_nacimiento'),
@@ -198,6 +203,11 @@ class AlmacenSolicitudes {
         capturado_at TEXT, sha256 TEXT NOT NULL, ocr_confianza REAL, gps_lat REAL, gps_lon REAL, gps_precision REAL,
         contenido BLOB, miniatura BLOB, subido INTEGER NOT NULL DEFAULT 0, orden INTEGER NOT NULL DEFAULT 0)''');
     await base.customStatement('CREATE INDEX IF NOT EXISTS sol_documentos_sol ON sol_documentos (solicitud_id, orden)');
+    // Columnas agregadas después de la primera versión de la tabla.
+    final columnas = await base.customSelect('PRAGMA table_info(sol_solicitudes)').get();
+    if (!columnas.any((c) => c.read<String>('name') == 'telefono')) {
+      await base.customStatement('ALTER TABLE sol_solicitudes ADD COLUMN telefono TEXT');
+    }
   }
 
   Future<List<SolicitudLocal>> listar() async {
@@ -225,8 +235,8 @@ class AlmacenSolicitudes {
     await base.customInsert(
       '''INSERT INTO sol_solicitudes (id, estado, accion, cliente_id, cedula, nombres, apellidos, fecha_nacimiento,
            monto_solicitado, monto_aprobado, metodo, fiador_cliente_id, fiador_nombre, nota, consentimiento_at,
-           consentimiento_version, motivo, version, creado, actualizado)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           consentimiento_version, motivo, version, creado, actualizado, telefono)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET estado = excluded.estado, accion = excluded.accion,
            cliente_id = excluded.cliente_id, cedula = excluded.cedula, nombres = excluded.nombres,
            apellidos = excluded.apellidos, fecha_nacimiento = excluded.fecha_nacimiento,
@@ -234,7 +244,8 @@ class AlmacenSolicitudes {
            metodo = excluded.metodo, fiador_cliente_id = excluded.fiador_cliente_id,
            fiador_nombre = excluded.fiador_nombre, nota = excluded.nota,
            consentimiento_at = excluded.consentimiento_at, consentimiento_version = excluded.consentimiento_version,
-           motivo = excluded.motivo, version = excluded.version, actualizado = excluded.actualizado''',
+           motivo = excluded.motivo, version = excluded.version, actualizado = excluded.actualizado,
+           telefono = excluded.telefono''',
       variables: [
         Variable(s.id),
         Variable(s.estado),
@@ -256,6 +267,7 @@ class AlmacenSolicitudes {
         Variable(s.version),
         Variable(s.creado.toUtc().toIso8601String()),
         Variable(ahora),
+        Variable(s.telefono),
       ],
     );
   }

@@ -64,10 +64,16 @@ class _CobroAppState extends ConsumerState<CobroApp> {
       title: config.appName,
       theme: tema,
       debugShowCheckedModeBanner: false,
+      // Textos de Material (selector de fecha, etc.) en español.
+      locale: _espanol,
+      supportedLocales: const [_espanol],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       routerConfig: router,
     );
   }
 }
+
+const _espanol = Locale('es');
 
 abstract final class Rutas {
   static const inicio = '/';

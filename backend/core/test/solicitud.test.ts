@@ -25,6 +25,7 @@ const CONFIG = {
   monto_minimo: 50_000,
   monto_maximo: 2_000_000,
   pais_documento: 'CO',
+  pais_telefono: 'CO',
 };
 
 const base = { version: '0.1.0', dependsOn: [] as string[] };
@@ -117,8 +118,8 @@ describe('módulo solicitud', () => {
     }
     return {
       id: uuidv7(),
-      cliente_id: null,
       cedula,
+      telefono: '+573001234567',
       nombres: 'Ana María',
       apellidos: 'Pérez Gómez',
       fecha_nacimiento: '1990-05-17',
@@ -133,6 +134,7 @@ describe('módulo solicitud', () => {
   }
   const enviar = (token: string, d: unknown) =>
     app.inject({ method: 'POST', url: '/m/solicitud/solicitudes', headers: auth(token), payload: d as object });
+  const CEDULA_CLIENTE = '1000000001'; // cli-001 en clientes_mock
   const cedulaNueva = () => String(3_000_000_000 + Math.floor(Math.random() * 999_999_999));
 
   it('subir un documento es idempotente por id; otro contenido con el mismo id es 409', async () => {
@@ -226,6 +228,12 @@ describe('módulo solicitud', () => {
     expect(r.json()).toMatchObject({ codigo: 'solicitud_duplicada' });
   });
 
+  it('solo cliente nuevo: una cédula que ya es cliente se rechaza', async () => {
+    const r = await enviar(analista, await envioValido(analista, CEDULA_CLIENTE));
+    expect(r.statusCode).toBe(422);
+    expect(r.json()).toMatchObject({ codigo: 'cedula_ya_cliente' });
+  });
+
   it('valida documentos, monto, método y consentimiento en el servidor', async () => {
     const casos: [Partial<Envio> | ((d: Envio) => unknown), string | number][] = [
       [{ monto_solicitado: '49999' }, 'monto_fuera_de_rango'],
@@ -235,6 +243,10 @@ describe('módulo solicitud', () => {
       [(d) => ({ ...d, documentos: [{ ...d.documentos[0]!, sha256: 'f'.repeat(64) }, d.documentos[1]] }), 'documento_alterado'],
       [(d) => ({ ...d, consentimiento: { ...d.consentimiento, aceptado: false } }), 400],
       [(d) => ({ ...d, consentimiento: undefined }), 400],
+      [{ telefono: '+5730012' }, 400],
+      [{ telefono: '3001234567' }, 400],
+      [{ telefono: '+50612345678' }, 400], // CR: 8 dígitos, pero 1xxx no es una numeración válida
+      [(d) => ({ ...d, telefono: undefined }), 400],
     ];
     for (const [cambio, esperado] of casos) {
       const d = await envioValido(analista, cedulaNueva());
@@ -259,9 +271,11 @@ describe('módulo solicitud', () => {
     const crudo = JSON.stringify(s.rows[0], (_k, v) => (v?.type === 'Buffer' ? Buffer.from(v.data).toString('latin1') : v));
     expect(crudo).not.toContain(cedula);
     expect(crudo).not.toContain('1990-05-17');
+    expect(crudo).not.toContain('3001234567');
     for (const f of docs.rows) expect(Buffer.from(f.gps_cifrado).toString('latin1')).not.toContain('4.6097');
     const c = crearCifradorCampos(cfg().CAMPOS_SECRET, t.slug);
     expect(c.descifrar('solicitudes.cedula', s.rows[0].cedula_cifrada)).toBe(cedula);
+    expect(c.descifrar('solicitudes.telefono', s.rows[0].telefono_cifrado)).toBe('+573001234567');
     // Con la llave de otro cliente no se descifra.
     expect(() => crearCifradorCampos(cfg().CAMPOS_SECRET, otro.slug).descifrar('solicitudes.cedula', s.rows[0].cedula_cifrada)).toThrow();
   });
@@ -386,8 +400,8 @@ describe('SolicitudesContract (módulo solicitud, PostgreSQL)', () => {
         conTx((db) =>
           servicio.insertarSinValidar(db, { usuarioId: t.jefeId, dispositivoId: null }, {
             id: uuidv7(),
-            cliente_id: null,
             cedula: String(Math.floor(Math.random() * 1e10)),
+            telefono: '+573001234567',
             nombres: 'N',
             apellidos: 'A',
             fecha_nacimiento: '1990-01-01',

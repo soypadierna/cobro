@@ -44,6 +44,7 @@ class LectorFalso implements LectorDocumento {
           LineaOcr('ERIKSSON<<ANNA<MARIA<<<<<<<<<<', 0.9),
         ],
         confianza: 0.9,
+        rostro: RectanguloRostro(20, 10, 30, 30),
       );
 }
 
@@ -91,9 +92,41 @@ const configSolicitud = {
   'monto_minimo': 50000,
   'monto_maximo': 2000000,
   'pais_documento': 'CO',
+  'pais_telefono': 'CO',
 };
 
 void main() {
+  group('teléfono y formatos', () {
+    test('E.164 por país, prefijo y formato mientras se escribe', () {
+      expect(prefijoTelefono('CR'), '+506');
+      expect(prefijoTelefono('CO'), '+57');
+      expect(telefonoE164('CR', '6000 0000'), '+50660000000');
+      expect(telefonoE164('CO', '300 123 4567'), '+573001234567');
+      expect(telefonoE164('CR', '1234 5678'), isNull);
+      expect(telefonoE164('CO', '30012'), isNull);
+      expect(FormateadorTelefono('CR').formatear('60000000'), '6000 0000');
+      expect(telefonoDesdeE164('+50660000000'), ('CR', '6000 0000'));
+      expect(telefonoBorrador('CO', '300 12'), '+5730012');
+    });
+
+    test('cédula solo con espacios según el país; fecha d MMM yyyy', () {
+      expect(formatearCedula('112340567', 'CR'), '1 1234 0567');
+      expect(formatearCedula('1.234.567.890', 'CO'), '1 234 567 890');
+      expect(formatearCedula('52345678', 'CO'), '52 345 678');
+      expect(cedulaLimpia('1 1234 0567'), '112340567');
+      expect(fechaCorta('1988-03-14'), '14 mar 1988');
+      expect(fechaCorta('1974-09-02'), '2 sept 1974');
+    });
+
+    test('recorte del rostro: cuadrado alrededor de la cara; null si la caja no es válida', () {
+      final jpeg = Uint8List.fromList(img.encodeJpg(img.Image(width: 300, height: 200)));
+      final r = recortarRostroSinc(jpeg, const RectanguloRostro(40, 40, 60, 80), lado: 64)!;
+      final a = img.decodeJpg(r)!;
+      expect((a.width, a.height), (64, 64));
+      expect(recortarRostroSinc(jpeg, const RectanguloRostro(0, 0, 0, 0)), isNull);
+    });
+  });
+
   group('extractores', () {
     test('MRZ TD1 (ejemplo ICAO 9303): dígitos de control, nombres y fecha', () {
       final m = leerMrzTd1(mrzIcao, hoy: DateTime(2026))!;
@@ -220,6 +253,7 @@ void main() {
   });
 
   testWidgets('formulario: lectura del documento, validación y fiador bloqueado', (tester) async {
+    final semantica = tester.ensureSemantics();
     tester.view.physicalSize = const Size(1200, 4200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -256,13 +290,15 @@ void main() {
         find.descendant(of: find.byKey(const Key('solicitud.enviar')), matching: find.byType(FilledButton)));
     expect(boton().onPressed, isNull);
 
-    Future<void> agregar() async {
-      await tester.tap(find.byTooltip(TextosSolicitud.agregarDocumento));
+    Future<void> agregar(String etiqueta) async {
+      await tester.tap(find.bySemanticsLabel(TextosSolicitud.agregarDocumento).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text(TextosSolicitud.elegirImagen).last);
       await tester.runAsync(() async {
         await tester.pump();
-        for (var i = 0; i < 50 && find.byType(LinearProgressIndicator).evaluate().isNotEmpty; i++) {
+        bool listo() =>
+            find.text(etiqueta).evaluate().isNotEmpty && find.byType(CircularProgressIndicator).evaluate().isEmpty;
+        for (var i = 0; i < 100 && !listo(); i++) {
           await Future<void>.delayed(const Duration(milliseconds: 100));
           await tester.pump();
         }
@@ -270,27 +306,66 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await agregar();
-    expect(find.text(TextosSolicitud.tipo('cedula_frente')), findsWidgets);
+    await agregar('Frente');
+    expect(find.text('Frente'), findsOneWidget);
+    // La cédula salió de OCR genérico: lectura dudosa, datos desplegados y el campo resaltado.
+    expect(find.text(TextosSolicitud.lecturaDudosa), findsOneWidget);
+    expect(find.text('${TextosSolicitud.revisa([TextosSolicitud.camposRevisar['cedula']!])}\n'
+        '${TextosSolicitud.faltan([TextosSolicitud.tipo('cedula_reverso')])}'), findsOneWidget);
     expect(find.text('ERIKSSON'), findsOneWidget);
     expect(find.text('ANNA MARIA'), findsOneWidget);
-    expect(find.text('12/08/1974'), findsOneWidget);
-    expect(find.text('1234567890'), findsOneWidget);
-    // La cédula salió de OCR genérico: queda marcada para revisión.
-    expect(find.text(TextosSolicitud.datoDudoso), findsOneWidget);
-    await agregar();
-    expect(find.text(TextosSolicitud.documentosCompletos), findsOneWidget);
+    expect(find.text('12 ago 1974'), findsOneWidget);
+    expect(find.text('1 234 567 890'), findsNWidgets(2)); // encabezado y campo
+    expect(find.text('ANNA MARIA ERIKSSON'), findsOneWidget);
+    // El avatar es el rostro recortado (no el ícono de persona).
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.person_rounded), findsNothing);
+    await agregar('Reverso');
+    expect(find.text('Reverso'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('solicitud.confirmo')));
+    TextField campo(String k) =>
+        tester.widget<TextField>(find.descendant(of: find.byKey(Key(k)), matching: find.byType(TextField)));
+    Finder campoF(String k) => find.descendant(of: find.byKey(Key(k)), matching: find.byType(TextField));
+
+    await tester.enterText(campoF('solicitud.telefono'), '3001234567');
     await tester.enterText(find.byKey(const Key('solicitud.monto')), '300000');
     await tester.pumpAndSettle();
     expect(find.text('300.000'), findsOneWidget);
+    expect(campo('solicitud.telefono').controller!.text, '300 1234567');
     await tester.tap(find.byKey(const Key('solicitud.metodo')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Efectivo').last);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('solicitud.consentimiento')));
     await tester.pumpAndSettle();
+    // Falta confirmar la cédula dudosa.
+    expect(boton().onPressed, isNull);
+    await tester.showKeyboard(campoF('solicitud.cedula'));
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(boton().onPressed, isNotNull);
+
+    // Teléfono inválido para el país: no se puede enviar.
+    await tester.enterText(campoF('solicitud.telefono'), '1234567');
+    await tester.pumpAndSettle();
+    expect(find.text(TextosSolicitud.telefonoInvalido), findsOneWidget);
+    expect(boton().onPressed, isNull);
+    await tester.enterText(campoF('solicitud.telefono'), '3001234567');
+    await tester.pumpAndSettle();
+    expect(boton().onPressed, isNotNull);
+
+    // Solo cliente nuevo: una cédula que ya es cliente bloquea el envío.
+    await tester.enterText(campoF('solicitud.cedula'), '1000000001');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.text(TextosSolicitud.yaEsCliente), findsOneWidget);
+    expect(boton().onPressed, isNull);
+    await tester.enterText(campoF('solicitud.cedula'), '1234567890');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.text(TextosSolicitud.yaEsCliente), findsNothing);
     expect(boton().onPressed, isNotNull);
 
     // Fiador en mora: se ve el motivo y no se puede enviar.
@@ -309,5 +384,6 @@ void main() {
     await tester.enterText(find.byKey(const Key('solicitud.monto')), '10');
     await tester.pumpAndSettle();
     expect(find.text(TextosSolicitud.rangoMonto('COP 50.000', 'COP 2.000.000')), findsWidgets);
+    semantica.dispose();
   });
 }

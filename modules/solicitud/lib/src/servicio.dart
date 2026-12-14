@@ -14,6 +14,7 @@ class ConfigSolicitud {
     required this.montoMinimo,
     required this.montoMaximo,
     required this.paisDocumento,
+    this.paisTelefono = 'CO',
   });
 
   final List<String> metodos;
@@ -22,6 +23,9 @@ class ConfigSolicitud {
   final BigInt montoMinimo;
   final BigInt montoMaximo;
   final String paisDocumento;
+
+  /// País por defecto del teléfono (modulos.solicitud.config.pais_telefono).
+  final String paisTelefono;
 
   List<String> get tiposDocumento => [...documentosRequeridos, ...documentosOpcionales];
 
@@ -40,6 +44,7 @@ class ConfigSolicitud {
       montoMinimo: BigInt.from(min),
       montoMaximo: BigInt.from(max),
       paisDocumento: (j['pais_documento'] as String?) ?? 'CO',
+      paisTelefono: (j['pais_telefono'] as String?) ?? (j['pais_documento'] as String?) ?? 'CO',
     );
   }
 }
@@ -50,8 +55,8 @@ enum ResultadoEnvio { enviada, pendienteEnvio }
 /// Arma el cuerpo de envío desde las tablas locales (también lo usa el sync).
 Map<String, Object?> envioJson(SolicitudLocal s, List<DocumentoLocal> docs) => {
       'id': s.id,
-      'cliente_id': s.clienteId,
       'cedula': s.cedula,
+      'telefono': s.telefono,
       'nombres': s.nombres,
       'apellidos': s.apellidos,
       'fecha_nacimiento': s.fechaNacimiento,

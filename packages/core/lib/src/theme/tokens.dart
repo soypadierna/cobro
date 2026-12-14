@@ -16,6 +16,16 @@ class CobroColores {
     required this.error,
     required this.exito,
     required this.advertencia,
+    required this.advertenciaIndicador,
+    required this.avisoFondo,
+    required this.iconoSecundario,
+    required this.linea,
+    required this.lineaCampo,
+    required this.avatarFondo,
+    required this.avatarIcono,
+    required this.textoDeshabilitado,
+    required this.velo,
+    required this.sombra,
   });
 
   /// Acción principal, selección y enlaces.
@@ -40,6 +50,34 @@ class CobroColores {
   final Color exito;
   final Color advertencia;
 
+  /// Indicadores no textuales (punto de estado "lectura dudosa"): contraste ≥ 3:1 (AA, no texto).
+  final Color advertenciaIndicador;
+
+  /// Fondo de un dato dudoso hasta que se confirma.
+  final Color avisoFondo;
+
+  /// Íconos de contorno de las filas (método, fiador, nota, nacimiento).
+  final Color iconoSecundario;
+
+  /// Separador dentro de un bloque agrupado.
+  final Color linea;
+
+  /// Separador vertical dentro de un campo (p. ej. país | número).
+  final Color lineaCampo;
+
+  /// Avatar sin foto: fondo e ícono de persona.
+  final Color avatarFondo;
+  final Color avatarIcono;
+
+  /// Texto del botón principal deshabilitado.
+  final Color textoDeshabilitado;
+
+  /// Degradado oscuro bajo la etiqueta de una miniatura.
+  final Color velo;
+
+  /// Única sombra del sistema: botones flotantes sobre imágenes (quitar miniatura).
+  final Color sombra;
+
   CobroColores copiarCon(Map<String, Color> c) => CobroColores(
     primario: c['primario'] ?? primario,
     sobrePrimario: c['sobrePrimario'] ?? sobrePrimario,
@@ -51,6 +89,16 @@ class CobroColores {
     error: c['error'] ?? error,
     exito: c['exito'] ?? exito,
     advertencia: c['advertencia'] ?? advertencia,
+    advertenciaIndicador: c['advertenciaIndicador'] ?? advertenciaIndicador,
+    avisoFondo: c['avisoFondo'] ?? avisoFondo,
+    iconoSecundario: c['iconoSecundario'] ?? iconoSecundario,
+    linea: c['linea'] ?? linea,
+    lineaCampo: c['lineaCampo'] ?? lineaCampo,
+    avatarFondo: c['avatarFondo'] ?? avatarFondo,
+    avatarIcono: c['avatarIcono'] ?? avatarIcono,
+    textoDeshabilitado: c['textoDeshabilitado'] ?? textoDeshabilitado,
+    velo: c['velo'] ?? velo,
+    sombra: c['sombra'] ?? sombra,
   );
 
   static CobroColores lerp(CobroColores a, CobroColores b, double t) => CobroColores(
@@ -64,6 +112,16 @@ class CobroColores {
     error: Color.lerp(a.error, b.error, t)!,
     exito: Color.lerp(a.exito, b.exito, t)!,
     advertencia: Color.lerp(a.advertencia, b.advertencia, t)!,
+    advertenciaIndicador: Color.lerp(a.advertenciaIndicador, b.advertenciaIndicador, t)!,
+    avisoFondo: Color.lerp(a.avisoFondo, b.avisoFondo, t)!,
+    iconoSecundario: Color.lerp(a.iconoSecundario, b.iconoSecundario, t)!,
+    linea: Color.lerp(a.linea, b.linea, t)!,
+    lineaCampo: Color.lerp(a.lineaCampo, b.lineaCampo, t)!,
+    avatarFondo: Color.lerp(a.avatarFondo, b.avatarFondo, t)!,
+    avatarIcono: Color.lerp(a.avatarIcono, b.avatarIcono, t)!,
+    textoDeshabilitado: Color.lerp(a.textoDeshabilitado, b.textoDeshabilitado, t)!,
+    velo: Color.lerp(a.velo, b.velo, t)!,
+    sombra: Color.lerp(a.sombra, b.sombra, t)!,
   );
 
   /// Claves válidas en theme_overrides del yaml del cliente.
@@ -78,6 +136,16 @@ class CobroColores {
     'error',
     'exito',
     'advertencia',
+    'advertenciaIndicador',
+    'avisoFondo',
+    'iconoSecundario',
+    'linea',
+    'lineaCampo',
+    'avatarFondo',
+    'avatarIcono',
+    'textoDeshabilitado',
+    'velo',
+    'sombra',
   };
 }
 
@@ -92,6 +160,8 @@ class CobroEspacios {
     required this.l,
     required this.xl,
     required this.margenPantalla,
+    required this.pantallaArriba,
+    required this.pantallaAbajo,
   });
   final double xs;
   final double s;
@@ -103,6 +173,10 @@ class CobroEspacios {
   /// Margen lateral de toda pantalla.
   final double margenPantalla;
 
+  /// Margen superior e inferior de una pantalla modal (28 / 32).
+  final double pantallaArriba;
+  final double pantallaAbajo;
+
   static CobroEspacios lerp(CobroEspacios a, CobroEspacios b, double t) => CobroEspacios(
     xs: _lerp(a.xs, b.xs, t),
     s: _lerp(a.s, b.s, t),
@@ -111,13 +185,23 @@ class CobroEspacios {
     l: _lerp(a.l, b.l, t),
     xl: _lerp(a.xl, b.xl, t),
     margenPantalla: _lerp(a.margenPantalla, b.margenPantalla, t),
+    pantallaArriba: _lerp(a.pantallaArriba, b.pantallaArriba, t),
+    pantallaAbajo: _lerp(a.pantallaAbajo, b.pantallaAbajo, t),
   );
 }
 
 /// Radios de borde.
 @immutable
 class CobroRadios {
-  const CobroRadios({required this.s, required this.m, required this.tarjeta, required this.botonIcono});
+  const CobroRadios({
+    required this.s,
+    required this.m,
+    required this.tarjeta,
+    required this.botonIcono,
+    required this.bloque,
+    required this.miniatura,
+    required this.botonCarga,
+  });
 
   /// Elementos pequeños (miniaturas).
   final double s;
@@ -128,6 +212,15 @@ class CobroRadios {
 
   /// Botón de ícono grande (forma squircle).
   final double botonIcono;
+
+  /// Bloque blanco dentro de un contenedor (campos agrupados): 20.
+  final double bloque;
+
+  /// Miniatura de imagen cargada: 18.
+  final double miniatura;
+
+  /// Botón "+" de la zona de carga vacía (squircle de 72): 26.
+  final double botonCarga;
 
   BorderRadius get bordeS => BorderRadius.circular(s);
   BorderRadius get bordeM => BorderRadius.circular(m);
@@ -141,6 +234,9 @@ class CobroRadios {
     m: _lerp(a.m, b.m, t),
     tarjeta: _lerp(a.tarjeta, b.tarjeta, t),
     botonIcono: _lerp(a.botonIcono, b.botonIcono, t),
+    bloque: _lerp(a.bloque, b.bloque, t),
+    miniatura: _lerp(a.miniatura, b.miniatura, t),
+    botonCarga: _lerp(a.botonCarga, b.botonCarga, t),
   );
 }
 
@@ -155,9 +251,14 @@ class CobroTipografia {
     required this.secundario,
     required this.etiqueta,
     required this.pequena,
+    required this.destacado,
+    required this.seccionPequena,
+    required this.cuerpoMenor,
+    required this.nota,
+    required this.boton,
   });
 
-  /// Título de pantalla: 32, negrita, tracking −0.5.
+  /// Título de pantalla: 32, extra negrita (800), tracking −0.5.
   final TextStyle tituloPantalla;
 
   /// Título de sección.
@@ -174,6 +275,21 @@ class CobroTipografia {
   final TextStyle etiqueta;
   final TextStyle pequena;
 
+  /// 17 negrita: nombre de la persona, estado de la lectura.
+  final TextStyle destacado;
+
+  /// 15 negrita: título pequeño dentro de un contenedor (p. ej. "Cédula").
+  final TextStyle seccionPequena;
+
+  /// 16: subtítulos de zonas y etiquetas de filas compactas.
+  final TextStyle cuerpoMenor;
+
+  /// 14: motivo bajo un estado.
+  final TextStyle nota;
+
+  /// 19 negrita: botón principal.
+  final TextStyle boton;
+
   static CobroTipografia lerp(CobroTipografia a, CobroTipografia b, double t) => CobroTipografia(
     tituloPantalla: TextStyle.lerp(a.tituloPantalla, b.tituloPantalla, t)!,
     titulo: TextStyle.lerp(a.titulo, b.titulo, t)!,
@@ -182,6 +298,11 @@ class CobroTipografia {
     secundario: TextStyle.lerp(a.secundario, b.secundario, t)!,
     etiqueta: TextStyle.lerp(a.etiqueta, b.etiqueta, t)!,
     pequena: TextStyle.lerp(a.pequena, b.pequena, t)!,
+    destacado: TextStyle.lerp(a.destacado, b.destacado, t)!,
+    seccionPequena: TextStyle.lerp(a.seccionPequena, b.seccionPequena, t)!,
+    cuerpoMenor: TextStyle.lerp(a.cuerpoMenor, b.cuerpoMenor, t)!,
+    nota: TextStyle.lerp(a.nota, b.nota, t)!,
+    boton: TextStyle.lerp(a.boton, b.boton, t)!,
   );
 }
 

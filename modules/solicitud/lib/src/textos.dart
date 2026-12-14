@@ -6,37 +6,52 @@ abstract final class TextosSolicitud {
   static const nueva = 'Nueva solicitud';
   static const corregir = 'Corregir solicitud';
   static const sinSolicitudes = 'Aún no has creado solicitudes';
-  static const clienteNuevo = 'Cliente nuevo';
-  static const clienteExistente = 'Cliente existente';
-  static const cedulaCliente = 'Cédula del cliente';
   static const buscar = 'Buscar';
   static const clienteNoEncontrado = 'No hay un cliente con esa cédula';
-  static String clienteEncontrado(String nombre) => 'Cliente: $nombre';
-  static const agregarDocumentos = 'Agregar documentos';
-  static const agregarDocumento = 'Agregar documento';
-  static const documentosCompletos = 'Documentos requeridos completos';
-  static String faltan(List<String> tipos) => 'Faltan: ${tipos.join(', ')}';
+  static const yaEsCliente = 'Esta cédula ya está registrada como cliente';
+  static const subirImagenes = 'Subir imágenes';
+  static const cedulaAmbosLados = 'Cédula por ambos lados';
+  static const agregarDocumento = 'Agregar imagen';
+  static String faltan(List<String> tipos) => 'Falta: ${tipos.join(', ')}';
+  static const tituloCedula = 'Cédula';
+  static String quitarImagen(String etiqueta) => 'Quitar imagen $etiqueta';
   static const tomarFoto = 'Tomar foto';
   static const tomarFotoDetalle = 'Escanea el documento con la cámara';
   static const elegirImagen = 'Elegir imagen';
   static const elegirImagenDetalle = 'Desde los archivos del equipo';
   static const tipoDocumento = 'Tipo de documento';
   static const quitar = 'Quitar';
-  static const procesando = 'Procesando imagen…';
-  static const leyendo = 'Leyendo el documento…';
-  static const datosSolicitante = 'Datos del solicitante';
-  static const datosAyuda = 'Se llenan con la lectura del documento. Revísalos.';
-  static const cedula = 'Cédula';
+  static const leyendo = 'Leyendo…';
+  static const lecturaCorrecta = 'Lectura correcta';
+  static const lecturaDudosa = 'Lectura dudosa';
+  static const lecturaFallida = 'No se pudo leer';
+  static const escribeDatos = 'Escribe los datos a mano o toma otra foto';
+  static const confirmaDatos = 'Confirma que coinciden con la cédula';
+  static String revisa(List<String> campos) => 'Revisa ${_lista(campos)}';
+  static const camposRevisar = {
+    'cedula': 'el número de cédula',
+    'nombres': 'los nombres',
+    'apellidos': 'los apellidos',
+    'fechaNacimiento': 'la fecha de nacimiento',
+  };
+  static String _lista(List<String> x) =>
+      x.length <= 1 ? x.join() : '${x.sublist(0, x.length - 1).join(', ')} y ${x.last}';
+  static const completaDatos = 'Datos del cliente';
+  static const desplegarDatos = 'Desplegar datos';
+  static const plegarDatos = 'Plegar datos';
+  static const cedula = 'Número de cédula';
   static const nombres = 'Nombres';
   static const apellidos = 'Apellidos';
-  static const fechaNacimiento = 'Fecha de nacimiento (DD/MM/AAAA)';
-  static const datoDudoso = 'Lectura dudosa: confirma este dato';
-  static const nombreSeparado = 'Verifica cómo se separaron nombres y apellidos';
-  static const confirmoDatos = 'Confirmo que los datos coinciden con el documento';
-  static const credito = 'Crédito';
+  static const nacimiento = 'Nacimiento';
+  static const elegir = 'Elegir';
+  static const listo = 'Listo';
+  static const telefono = 'Teléfono';
+  static const paisTelefono = 'País del teléfono';
+  static const telefonoInvalido = 'Número inválido para este país';
+  static const paises = {'CO': 'Colombia', 'CR': 'Costa Rica'};
   static const monto = 'Monto solicitado';
   static String rangoMonto(String min, String max) => 'Entre $min y $max';
-  static const metodo = 'Método de desembolso';
+  static const metodo = 'Método';
   static const fiador = 'Fiador';
   static const ninguno = 'Ninguno';
   static const buscarFiador = 'Buscar fiador';
@@ -46,7 +61,8 @@ abstract final class TextosSolicitud {
   static const fiadorApto = 'Apto para ser fiador';
   static const fiadorEnMora = 'El fiador está en mora';
   static String fiadorMaximo(int n) => 'El fiador ya tiene $n fiadurías activas (máximo alcanzado)';
-  static const nota = 'Nota (opcional)';
+  static const nota = 'Nota';
+  static const opcional = 'Opcional';
   static const consentimiento =
       'El solicitante autoriza el tratamiento de sus datos personales y la consulta de su información '
       'para estudiar esta solicitud de crédito.';
@@ -55,7 +71,6 @@ abstract final class TextosSolicitud {
   static const enviada = 'Solicitud enviada a revisión';
   static const pendienteEnvio = 'Sin conexión: se enviará al sincronizar';
   static const errorImagen = 'No se pudo procesar la imagen';
-  static const errorLectura = 'No se pudo leer el documento; escribe los datos';
   static const montoSolicitado = 'Monto solicitado';
   static const montoAprobado = 'Monto aprobado';
   static const motivo = 'Motivo';
@@ -83,6 +98,13 @@ abstract final class TextosSolicitud {
     'otro': 'Otro',
   };
   static String tipo(String t) => tiposDocumento[t] ?? t;
+
+  /// Etiqueta corta en la miniatura (debajo del título "Cédula").
+  static String tipoCorto(String t) => switch (t) {
+    'cedula_frente' => 'Frente',
+    'cedula_reverso' => 'Reverso',
+    _ => tipo(t),
+  };
   static String estado(String e) => estados[e] ?? e;
 
   /// Título de una solicitud creada en otro equipo: el pull no trae datos personales.

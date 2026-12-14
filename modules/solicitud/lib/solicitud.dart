@@ -19,6 +19,7 @@ export 'src/extraccion/extractor.dart';
 export 'src/formato.dart';
 export 'src/pantallas/nueva_solicitud.dart' show PantallaNuevaSolicitud;
 export 'src/servicio.dart';
+export 'src/telefono.dart';
 
 class SolicitudModule implements AppModule {
   static const ruta = '/solicitudes';

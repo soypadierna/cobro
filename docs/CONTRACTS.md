@@ -123,8 +123,9 @@ type Decision =
 
 Estados: `enviada → en_revision → aprobada | rechazada | devuelta`, y `devuelta → enviada` (la
 corrige el creador). Cada transición deja un evento con sus valores (monto, motivo, actor).
-`DetalleSolicitud` trae la cédula y la fecha de nacimiento descifradas: quien las muestre por la
-API exige permiso y audita la lectura.
+`DetalleSolicitud` trae la cédula, la fecha de nacimiento y el teléfono (E.164; `null` solo en
+solicitudes previas a ADR-018) descifrados: quien los muestre por la API exige permiso y audita la
+lectura.
 
 **Batería:** `bateriaSolicitudes(nombre, crear)`. El arnés sabe crear una solicitud `enviada`.
 

@@ -4,10 +4,12 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 
+import '../extraccion/extractor.dart';
+
 /// Lado mayor y calidad de las imágenes que se guardan y se envían.
 const ladoMaximo = 1600;
 const calidadJpeg = 75;
-const ladoMiniatura = 160;
+const ladoMiniatura = 400;
 
 @immutable
 class ImagenProcesada {
@@ -78,4 +80,27 @@ bool jpegTieneMetadatos(Uint8List b) {
     i += 2 + largo;
   }
   return false;
+}
+
+/// Recorta el rostro del carnet para el avatar: un cuadrado centrado en la cara con margen,
+/// reducido a [lado] px. Null si la caja no cae dentro de la imagen.
+Future<Uint8List?> recortarRostro(Uint8List jpeg, RectanguloRostro r, {int lado = 192}) =>
+    Isolate.run(() => recortarRostroSinc(jpeg, r, lado: lado));
+
+Uint8List? recortarRostroSinc(Uint8List jpeg, RectanguloRostro r, {int lado = 192}) {
+  final imagen = img.decodeJpg(jpeg);
+  if (imagen == null || r.ancho <= 0 || r.alto <= 0) return null;
+  final cx = r.x + r.ancho / 2;
+  final cy = r.y + r.alto / 2;
+  var mitad = (r.ancho > r.alto ? r.ancho : r.alto) * 0.7;
+  mitad = [mitad, cx, cy, imagen.width - cx, imagen.height - cy].reduce((a, b) => a < b ? a : b);
+  if (mitad < 8) return null;
+  final recorte = img.copyCrop(
+    imagen,
+    x: (cx - mitad).round(),
+    y: (cy - mitad).round(),
+    width: (2 * mitad).round(),
+    height: (2 * mitad).round(),
+  );
+  return img.encodeJpg(img.copyResize(recorte, width: lado, height: lado), quality: 85);
 }

@@ -55,6 +55,7 @@ interface FilaSolicitud {
   nombres: string;
   apellidos: string;
   fecha_nacimiento_cifrada: Buffer;
+  telefono_cifrado: Buffer | null;
   monto_solicitado: string;
   monto_aprobado: string | null;
   metodo: string;
@@ -68,7 +69,7 @@ interface FilaSolicitud {
 }
 
 const COLUMNAS = `id, estado, cliente_id, cedula_cifrada, nombres, apellidos, fecha_nacimiento_cifrada,
-  monto_solicitado, monto_aprobado, metodo, fiador_cliente_id, nota, motivo, creado_por, version, creado, actualizado`;
+  telefono_cifrado, monto_solicitado, monto_aprobado, metodo, fiador_cliente_id, nota, motivo, creado_por, version, creado, actualizado`;
 
 function resumen(f: FilaSolicitud): ResumenSolicitud {
   return {
@@ -199,16 +200,11 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
     }
 
     const c = clientes();
-    if (d.cliente_id !== null) {
-      const cliente = await c.buscarPorCedula(db, d.cedula);
-      if (!cliente || cliente.id !== d.cliente_id) {
-        return new ErrorValidacion('cliente_no_coincide', 'La cédula no corresponde al cliente elegido');
-      }
+    // Una solicitud solo se crea para un cliente nuevo (ADR-018).
+    if (await c.buscarPorCedula(db, d.cedula)) {
+      return new ErrorValidacion('cedula_ya_cliente', 'Esta cédula ya está registrada como cliente');
     }
     if (d.fiador_cliente_id !== null) {
-      if (d.fiador_cliente_id === d.cliente_id) {
-        return new ErrorValidacion('fiador_invalido', 'El solicitante no puede ser su propio fiador');
-      }
       try {
         const e = await c.evaluarFiador(db, d.fiador_cliente_id);
         if (!e.apto) return new ErrorValidacion('fiador_no_apto', e.motivo ?? 'El fiador no es apto');
@@ -267,19 +263,19 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
     const r = await conUnico(() =>
       db.query<FilaSolicitud>(
         `INSERT INTO solicitudes (id, estado, cliente_id, cedula_cifrada, cedula_hmac, nombres, apellidos,
-           fecha_nacimiento_cifrada, monto_solicitado, metodo, fiador_cliente_id, nota, motivo,
+           fecha_nacimiento_cifrada, telefono_cifrado, monto_solicitado, metodo, fiador_cliente_id, nota, motivo,
            consentimiento_at, consentimiento_version, creado_por, dispositivo_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+         VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
          RETURNING ${COLUMNAS}`,
         [
           d.id,
           estado,
-          d.cliente_id,
           campos.cifrar('solicitudes.cedula', d.cedula),
           campos.indice('cedula', d.cedula),
           d.nombres,
           d.apellidos,
           campos.cifrar('solicitudes.fecha_nacimiento', d.fecha_nacimiento),
+          campos.cifrar('solicitudes.telefono', d.telefono),
           d.monto_solicitado,
           d.metodo,
           d.fiador_cliente_id,
@@ -339,6 +335,7 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
         clienteId: f.cliente_id,
         cedula: campos.descifrar('solicitudes.cedula', f.cedula_cifrada),
         fechaNacimiento: campos.descifrar('solicitudes.fecha_nacimiento', f.fecha_nacimiento_cifrada),
+        telefono: f.telefono_cifrado === null ? null : campos.descifrar('solicitudes.telefono', f.telefono_cifrado),
         metodo: f.metodo,
         fiadorClienteId: f.fiador_cliente_id,
         nota: f.nota,
@@ -442,19 +439,19 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
       }
       const r = await conUnico(() =>
         db.query<FilaSolicitud>(
-          `UPDATE solicitudes SET estado = 'enviada', cliente_id = $2, cedula_cifrada = $3, cedula_hmac = $4,
-             nombres = $5, apellidos = $6, fecha_nacimiento_cifrada = $7, monto_solicitado = $8, metodo = $9,
-             fiador_cliente_id = $10, nota = $11, motivo = NULL, consentimiento_at = $12, consentimiento_version = $13,
-             dispositivo_id = $14, version = version + 1, actualizado = now()
+          `UPDATE solicitudes SET estado = 'enviada', cliente_id = NULL, cedula_cifrada = $2, cedula_hmac = $3,
+             nombres = $4, apellidos = $5, fecha_nacimiento_cifrada = $6, telefono_cifrado = $7, monto_solicitado = $8,
+             metodo = $9, fiador_cliente_id = $10, nota = $11, motivo = NULL, consentimiento_at = $12,
+             consentimiento_version = $13, dispositivo_id = $14, version = version + 1, actualizado = now()
            WHERE id = $1 RETURNING ${COLUMNAS}`,
           [
             id,
-            d.cliente_id,
             campos.cifrar('solicitudes.cedula', d.cedula),
             campos.indice('cedula', d.cedula),
             d.nombres,
             d.apellidos,
             campos.cifrar('solicitudes.fecha_nacimiento', d.fecha_nacimiento),
+            campos.cifrar('solicitudes.telefono', d.telefono),
             d.monto_solicitado,
             d.metodo,
             d.fiador_cliente_id,

@@ -28,3 +28,4 @@ modulos:
       monto_minimo: 50000
       monto_maximo: 2000000
       pais_documento: CO
+      pais_telefono: CO

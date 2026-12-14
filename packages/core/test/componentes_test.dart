@@ -25,6 +25,13 @@ void main() {
     expect(contraste(c.primario, c.fondo), greaterThanOrEqualTo(4.5));
     expect(contraste(c.sobrePrimario, c.primario), greaterThanOrEqualTo(4.5));
     expect(contraste(c.primario, c.superficie), greaterThanOrEqualTo(3));
+    // Puntos de estado (no texto): ≥ 3:1 sobre la superficie donde se muestran.
+    for (final p in [c.exito, c.error, c.advertenciaIndicador]) {
+      expect(contraste(p, c.superficie), greaterThanOrEqualTo(3), reason: '$p sobre superficie');
+    }
+    // El texto sigue legible sobre el fondo de aviso de un dato dudoso.
+    expect(contraste(c.texto, c.avisoFondo), greaterThanOrEqualTo(4.5));
+    expect(contraste(c.textoSecundario, c.avisoFondo), greaterThanOrEqualTo(4.5));
   });
 
   test('la tipografía usa Figtree empaquetada y las medidas del sistema', () {
@@ -98,20 +105,119 @@ void main() {
     expect(find.byTooltip(TextosCore.volver), findsOneWidget);
   });
 
-  testWidgets('CobroZonaCarga: botón agregar y lo agregado debajo', (tester) async {
+  testWidgets('CobroZonaCarga: vacía muestra el botón "+" grande; con imágenes, la fila y el estado', (tester) async {
+    final semantica = tester.ensureSemantics();
     var agregar = 0;
     await montar(
       tester,
       CobroZonaCarga(
-        titulo: 'Agregar documentos',
-        subtitulo: 'Faltan: cédula (frente)',
+        titulo: 'Subir imágenes',
+        subtitulo: 'Cédula por ambos lados',
         alAgregar: () => agregar++,
-        etiquetaAgregar: 'Agregar documento',
-        hijos: const [Text('doc 1')],
+        etiquetaAgregar: 'Agregar imagen',
       ),
     );
-    await tester.tap(find.byTooltip('Agregar documento'));
+    expect(find.text('Cédula por ambos lados'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Agregar imagen'));
     expect(agregar, 1);
-    expect(find.text('doc 1'), findsOneWidget);
+
+    var quitar = 0;
+    await montar(
+      tester,
+      CobroZonaCarga(
+        titulo: 'Subir imágenes',
+        tituloCargado: 'Cédula',
+        alAgregar: () => agregar++,
+        etiquetaAgregar: 'Agregar imagen',
+        elementos: [
+          CobroMiniaturaCarga(
+            imagen: const SizedBox(width: 160, height: 100),
+            etiqueta: 'Frente',
+            etiquetaQuitar: 'Quitar Frente',
+            alQuitar: () => quitar++,
+          ),
+        ],
+        estado: const CobroEstadoLectura(
+          estado: CobroEstadoProceso.dudoso,
+          titulo: 'Lectura dudosa',
+          subtitulo: 'Revisa la fecha de nacimiento',
+        ),
+      ),
+    );
+    expect(find.text('Cédula'), findsOneWidget);
+    expect(find.text('Frente'), findsOneWidget);
+    expect(find.text('Revisa la fecha de nacimiento'), findsOneWidget);
+    expect(tester.getSize(find.byType(CobroMiniaturaCarga)), const Size(92, 92));
+    await tester.tap(find.byTooltip('Quitar Frente'));
+    expect(quitar, 1);
+    await tester.tap(find.byTooltip('Agregar imagen'));
+    expect(agregar, 2);
+    semantica.dispose();
+  });
+
+  testWidgets('CobroTextoDesvanecido: solo se desvanece si no cabe', (tester) async {
+    Future<void> con(String nombre) => montar(
+      tester,
+      Align(
+        alignment: Alignment.centerLeft,
+        child: SizedBox(
+          width: 200,
+          child: CobroTextoDesvanecido(nombre, estilo: const TextStyle(fontSize: 17)),
+        ),
+      ),
+    );
+    await con('Ana Ruiz');
+    expect(find.byType(ShaderMask), findsNothing);
+    await con('María Fernanda de los Ángeles López Rojas Villalobos');
+    expect(find.byType(ShaderMask), findsOneWidget);
+  });
+
+  testWidgets('CobroTarjetaPersona: plegada no muestra los campos; al desplegar sí', (tester) async {
+    var desplegado = false;
+    await tester.pumpWidget(MaterialApp(
+      theme: construirTemaCobro(),
+      home: Scaffold(
+        body: StatefulBuilder(
+          builder: (context, setState) => CobroTarjetaPersona(
+            nombre: 'Ana Ruiz',
+            detalle: '1 1234 0567',
+            desplegado: desplegado,
+            alAlternar: () => setState(() => desplegado = !desplegado),
+            etiquetaDesplegar: 'Desplegar datos',
+            etiquetaPlegar: 'Plegar datos',
+            hijos: const [Text('campos')],
+          ),
+        ),
+      ),
+    ));
+    expect(find.text('campos'), findsNothing);
+    expect(find.byIcon(Icons.person_rounded), findsOneWidget);
+    await tester.tap(find.byTooltip('Desplegar datos'));
+    await tester.pump();
+    expect(find.text('campos'), findsOneWidget);
+    expect(find.byTooltip('Plegar datos'), findsOneWidget);
+  });
+
+  testWidgets('CobroCampoTelefono: bandera, prefijo y selector de país', (tester) async {
+    final semantica = tester.ensureSemantics();
+    var pais = 0;
+    final c = TextEditingController();
+    await montar(
+      tester,
+      CobroCampoTelefono(
+        pais: 'CR',
+        prefijo: '+506',
+        controller: c,
+        pista: 'Teléfono',
+        etiquetaPais: 'País del teléfono',
+        alTocarPais: () => pais++,
+      ),
+    );
+    expect(find.text('+506'), findsOneWidget);
+    expect(find.byType(CobroBandera), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('País del teléfono'));
+    expect(pais, 1);
+    c.dispose();
+    semantica.dispose();
   });
 }

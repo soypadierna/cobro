@@ -13,6 +13,7 @@ import '../captura/imagen.dart';
 import '../extraccion/extractor.dart';
 import '../formato.dart';
 import '../servicio.dart';
+import '../telefono.dart';
 import '../textos.dart';
 
 /// Formatea el monto con puntos de miles mientras se escribe.
@@ -20,19 +21,30 @@ class FormateadorMiles extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(TextEditingValue anterior, TextEditingValue nuevo) {
     final t = agruparMiles(nuevo.text);
-    return TextEditingValue(text: t, selection: TextSelection.collapsed(offset: t.length));
+    return TextEditingValue(
+      text: t,
+      selection: TextSelection.collapsed(offset: t.length),
+    );
   }
 }
 
-/// Divide un nombre completo en nombres y apellidos (heurística: 2 + 2). Siempre se pide revisar.
-(String, String) separarNombre(String completo) {
-  final p = completo.trim().split(RegExp(r'\s+')).where((x) => x.isNotEmpty).toList();
-  if (p.length <= 1) return (p.join(' '), '');
-  final corte = p.length >= 4 ? 2 : (p.length == 3 ? 1 : 1);
-  return (p.sublist(0, corte).join(' '), p.sublist(corte).join(' '));
+/// Agrupa la cédula con espacios según el país mientras se escribe.
+class FormateadorCedula extends TextInputFormatter {
+  FormateadorCedula(this.pais);
+  final String pais;
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue anterior, TextEditingValue nuevo) {
+    final t = formatearCedula(nuevo.text, pais);
+    return TextEditingValue(
+      text: t,
+      selection: TextSelection.collapsed(offset: t.length),
+    );
+  }
 }
 
-/// Nueva solicitud (o corrección de una devuelta si [solicitudId] viene).
+/// Nueva solicitud (o corrección de una devuelta si [solicitudId] viene). Solo para un cliente
+/// nuevo (ADR-018): si la cédula ya es cliente, no se puede enviar.
 class PantallaNuevaSolicitud extends ConsumerStatefulWidget {
   const PantallaNuevaSolicitud({super.key, this.solicitudId, this.fuente, this.lector});
 
@@ -51,24 +63,32 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
   late final DateTime _creado = DateTime.now().toUtc();
   bool get _reenvio => widget.solicitudId != null;
 
-  final _cedulaBusqueda = TextEditingController();
   final _cedula = TextEditingController();
   final _nombres = TextEditingController();
   final _apellidos = TextEditingController();
-  final _fecha = TextEditingController();
+  final _telefono = TextEditingController();
   final _monto = TextEditingController();
   final _nota = TextEditingController();
+  late final Map<CampoDocumento, FocusNode> _focos = {
+    for (final c in [CampoDocumento.cedula, CampoDocumento.nombres, CampoDocumento.apellidos]) c: FocusNode(),
+  };
 
-  bool _existente = false;
-  Cliente? _cliente;
-  String? _mensajeBusqueda;
+  String? _fechaIso;
+  String? _paisTelefono;
   List<DocumentoLocal> _docs = [];
   bool _procesando = false;
+  CobroEstadoProceso? _lectura;
   String? _mensajeCaptura;
+  Uint8List? _avatar;
+  String? _avatarDe;
+
+  /// Campos leídos con baja confianza: se resaltan hasta que el analista los revisa.
   final Set<CampoDocumento> _dudosos = {};
   final Set<CampoDocumento> _autollenados = {};
-  bool _nombreSeparado = false;
-  bool _datosConfirmados = false;
+  bool _desplegado = false;
+  bool _esCliente = false;
+  bool _verificandoCedula = false;
+  Timer? _verificacion;
   String? _metodo;
   Cliente? _fiador;
   EstadoFiador? _estadoFiador;
@@ -79,6 +99,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
   Timer? _guardado;
 
   late final FuenteCaptura _fuente = widget.fuente ?? ref.read(fuenteCapturaProvider);
+  LectorDocumento get _lector => widget.lector ?? lectorPlataforma(ref.read(clienteApiProvider));
 
   ServicioSolicitudesApp? get _servicio => ref.read(servicioSolicitudesProvider);
   AlmacenSolicitudes? get _almacen => _servicio?.almacen;
@@ -86,43 +107,90 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
   @override
   void initState() {
     super.initState();
+    // Revisar un campo (entrar y salir de él) lo confirma.
+    for (final e in _focos.entries) {
+      e.value.addListener(() {
+        if (!e.value.hasFocus && _dudosos.remove(e.key)) setState(() {});
+      });
+    }
     unawaited(_cargar());
   }
 
   @override
   void dispose() {
     _guardado?.cancel();
-    for (final c in [_cedulaBusqueda, _cedula, _nombres, _apellidos, _fecha, _monto, _nota]) {
+    _verificacion?.cancel();
+    for (final c in [_cedula, _nombres, _apellidos, _telefono, _monto, _nota]) {
       c.dispose();
+    }
+    for (final f in _focos.values) {
+      f.dispose();
     }
     super.dispose();
   }
+
+  ConfigSolicitud? get _cfg => ref.read(configSolicitudProvider);
+  String get _paisDocumento => _cfg?.paisDocumento ?? 'CO';
+  String get _pais => _paisTelefono ?? _cfg?.paisTelefono ?? 'CO';
 
   Future<void> _cargar() async {
     final almacen = _almacen;
     final previa = almacen == null ? null : await almacen.obtener(_id);
     if (previa != null) {
       _docs = await almacen!.documentos(_id);
-      _cliente = previa.clienteId == null ? null : Cliente(id: previa.clienteId!, cedula: previa.cedula, nombre: previa.nombreCompleto);
-      _existente = previa.clienteId != null;
-      _cedula.text = previa.cedula;
+      _cedula.text = formatearCedula(previa.cedula, _paisDocumento);
       _nombres.text = previa.nombres;
       _apellidos.text = previa.apellidos;
-      _fecha.text = previa.fechaNacimiento == null ? '' : fechaDdMmAaaa(previa.fechaNacimiento!);
+      _fechaIso = previa.fechaNacimiento;
+      final tel = previa.telefono == null ? null : telefonoDesdeE164(previa.telefono!);
+      if (tel != null) {
+        _paisTelefono = tel.$1;
+        _telefono.text = tel.$2;
+      }
       _monto.text = previa.montoSolicitado == null ? '' : agruparMiles(_montoMayor(previa.montoSolicitado!).toString());
       _metodo = previa.metodo;
       _nota.text = previa.nota ?? '';
       if (previa.fiadorClienteId != null) {
         final clientes = ref.read(registroModulosProvider).contrato<ClientesContract>();
-        _fiador = Cliente(id: previa.fiadorClienteId!, cedula: '', nombre: previa.fiadorNombre ?? previa.fiadorClienteId!);
+        _fiador = Cliente(
+          id: previa.fiadorClienteId!,
+          cedula: '',
+          nombre: previa.fiadorNombre ?? previa.fiadorClienteId!,
+        );
         try {
           _estadoFiador = await clientes.evaluarFiador(previa.fiadorClienteId!);
         } on ClienteNoEncontrado {
           _fiador = null;
         }
       }
+      _desplegado = _reenvio;
     }
     if (mounted) setState(() => _cargado = true);
+    if (_cedula.text.isNotEmpty) _verificarCliente();
+    unawaited(_rostroDeBorrador());
+  }
+
+  /// El avatar no se guarda: al reabrir un borrador se vuelve a detectar el rostro del frente.
+  Future<void> _rostroDeBorrador() async {
+    final frente = _docs.where((d) => d.tipo.startsWith('cedula') && d.contenido != null).firstOrNull;
+    if (frente == null) return;
+    try {
+      final r = (await _lector.leer(frente.contenido!)).rostro;
+      if (r != null) await _ponerAvatar(frente, frente.contenido!, r);
+    } on Object {
+      // Sin rostro: queda el ícono de persona.
+    }
+  }
+
+  Future<void> _ponerAvatar(DocumentoLocal doc, Uint8List jpeg, RectanguloRostro r) async {
+    final recorte = await recortarRostro(jpeg, r);
+    if (recorte == null || !mounted) return;
+    // El frente gana sobre otras imágenes.
+    if (_avatar != null && _avatarDe != doc.id && doc.tipo != 'cedula_frente') return;
+    setState(() {
+      _avatar = recorte;
+      _avatarDe = doc.id;
+    });
   }
 
   int get _decimales => ref.read(buildConfigProvider).moneda.decimales;
@@ -137,23 +205,23 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
   }
 
   SolicitudLocal _armar({String estado = EstadoLocal.borrador}) => SolicitudLocal(
-        id: _id,
-        estado: estado,
-        clienteId: _existente ? _cliente?.id : null,
-        cedula: _cedula.text.trim(),
-        nombres: _nombres.text.trim(),
-        apellidos: _apellidos.text.trim(),
-        fechaNacimiento: fechaIsoDesde(_fecha.text),
-        montoSolicitado: montoDesdeTexto(_monto.text, decimales: _decimales),
-        metodo: _metodo,
-        fiadorClienteId: _fiador?.id,
-        fiadorNombre: _fiador?.nombre,
-        nota: _nota.text,
-        consentimientoAt: _consentimiento ? DateTime.now().toUtc() : null,
-        consentimientoVersion: _consentimiento ? versionConsentimiento : null,
-        creado: _creado,
-        actualizado: DateTime.now().toUtc(),
-      );
+    id: _id,
+    estado: estado,
+    cedula: cedulaLimpia(_cedula.text),
+    telefono: telefonoE164(_pais, _telefono.text) ?? telefonoBorrador(_pais, _telefono.text),
+    nombres: _nombres.text.trim(),
+    apellidos: _apellidos.text.trim(),
+    fechaNacimiento: _fechaIso,
+    montoSolicitado: montoDesdeTexto(_monto.text, decimales: _decimales),
+    metodo: _metodo,
+    fiadorClienteId: _fiador?.id,
+    fiadorNombre: _fiador?.nombre,
+    nota: _nota.text,
+    consentimientoAt: _consentimiento ? DateTime.now().toUtc() : null,
+    consentimientoVersion: _consentimiento ? versionConsentimiento : null,
+    creado: _creado,
+    actualizado: DateTime.now().toUtc(),
+  );
 
   Future<void> _guardarBorrador() async {
     final almacen = _almacen;
@@ -164,25 +232,34 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     await almacen.guardar(_armar(estado: previa?.estado ?? EstadoLocal.borrador));
   }
 
-  // ------------------------------------------------------------------ cliente existente
+  // ------------------------------------------------------------------ solo cliente nuevo
 
-  Future<void> _buscarCliente() async {
-    final clientes = ref.read(registroModulosProvider).contrato<ClientesContract>();
-    final c = await clientes.buscarPorCedula(_cedulaBusqueda.text.trim());
-    if (!mounted) return;
-    setState(() {
-      _cliente = c;
-      _mensajeBusqueda = c == null ? TextosSolicitud.clienteNoEncontrado : TextosSolicitud.clienteEncontrado(c.nombre);
-      if (c != null) {
-        final (n, a) = separarNombre(c.nombre);
-        _cedula.text = c.cedula;
-        _nombres.text = n;
-        _apellidos.text = a;
-        _nombreSeparado = true;
-        _datosConfirmados = false;
+  /// Consulta (con pausa) si la cédula ya es cliente: entonces no se puede enviar.
+  void _verificarCliente() {
+    _verificacion?.cancel();
+    final cedula = cedulaLimpia(_cedula.text);
+    if (cedula.length < 4) {
+      setState(() {
+        _esCliente = false;
+        _verificandoCedula = false;
+      });
+      return;
+    }
+    setState(() => _verificandoCedula = true);
+    _verificacion = Timer(const Duration(milliseconds: 400), () async {
+      final clientes = ref.read(registroModulosProvider).contrato<ClientesContract>();
+      Cliente? c;
+      try {
+        c = await clientes.buscarPorCedula(cedula);
+      } on Object {
+        c = null; // Sin conexión: el servidor vuelve a validar al recibir la solicitud.
       }
+      if (!mounted || cedulaLimpia(_cedula.text) != cedula) return;
+      setState(() {
+        _esCliente = c != null;
+        _verificandoCedula = false;
+      });
     });
-    _cambio();
   }
 
   // ------------------------------------------------------------------ documentos
@@ -215,7 +292,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     if (captura == null || !mounted) return;
     setState(() {
       _procesando = true;
-      _mensajeCaptura = TextosSolicitud.procesando;
+      _mensajeCaptura = null;
     });
     try {
       final gps = ubicacionActual();
@@ -241,8 +318,8 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
       await _almacen?.guardarDocumento(doc);
       setState(() => _docs = [..._docs, doc]);
       if (tipo.startsWith('cedula')) {
-        setState(() => _mensajeCaptura = TextosSolicitud.leyendo);
-        final confianza = await _leer(imagen, cfg);
+        setState(() => _lectura = CobroEstadoProceso.procesando);
+        final confianza = await _leer(doc, imagen, cfg);
         if (confianza != null) {
           doc = DocumentoLocal(
             id: doc.id,
@@ -263,7 +340,6 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
           setState(() => _docs = [for (final d in _docs) d.id == doc.id ? doc : d]);
         }
       }
-      setState(() => _mensajeCaptura = null);
     } on ImagenInvalida {
       setState(() => _mensajeCaptura = TextosSolicitud.errorImagen);
     } finally {
@@ -272,29 +348,40 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     _cambio();
   }
 
-  /// OCR + extracción. Devuelve la confianza del OCR (o null si no se pudo leer).
-  Future<double?> _leer(ImagenProcesada imagen, ConfigSolicitud cfg) async {
+  /// OCR + extracción + rostro. Devuelve la confianza del OCR (o null si no se pudo leer).
+  Future<double?> _leer(DocumentoLocal doc, ImagenProcesada imagen, ConfigSolicitud cfg) async {
     final LecturaDocumento lectura;
     try {
-      lectura = await (widget.lector ?? lectorPlataforma(ref.read(clienteApiProvider))).leer(imagen.jpeg);
+      lectura = await _lector.leer(imagen.jpeg);
     } on Exception {
-      setState(() => _mensajeCaptura = TextosSolicitud.errorLectura);
+      setState(() {
+        _lectura = CobroEstadoProceso.fallido;
+        _desplegado = true;
+      });
       return null;
     }
+    if (lectura.rostro != null) unawaited(_ponerAvatar(doc, imagen.jpeg, lectura.rostro!));
     final valores = extractorPara(cfg.paisDocumento).extraer(lectura);
     final controladores = {
       CampoDocumento.cedula: _cedula,
       CampoDocumento.nombres: _nombres,
       CampoDocumento.apellidos: _apellidos,
-      CampoDocumento.fechaNacimiento: _fecha,
     };
+    var cedulaCambio = false;
     setState(() {
       for (final e in valores.entries) {
-        final c = controladores[e.key]!;
+        final c = controladores[e.key];
+        final actual = c?.text ?? _fechaIso ?? '';
         // No pisa lo que el usuario escribió; sí lo que se llenó antes automáticamente.
-        if (c.text.isNotEmpty && !_autollenados.contains(e.key)) continue;
-        if (_existente && _cliente != null && e.key == CampoDocumento.cedula) continue;
-        c.text = e.key == CampoDocumento.fechaNacimiento ? fechaDdMmAaaa(e.value.valor) : e.value.valor;
+        if (actual.isNotEmpty && !_autollenados.contains(e.key)) continue;
+        if (e.key == CampoDocumento.fechaNacimiento) {
+          _fechaIso = e.value.valor;
+        } else if (e.key == CampoDocumento.cedula) {
+          c!.text = formatearCedula(e.value.valor, cfg.paisDocumento);
+          cedulaCambio = true;
+        } else {
+          c!.text = e.value.valor;
+        }
         _autollenados.add(e.key);
         if (e.value.confianza < umbralConfianza) {
           _dudosos.add(e.key);
@@ -302,8 +389,21 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
           _dudosos.remove(e.key);
         }
       }
-      _datosConfirmados = false;
+      // Estado de todas las lecturas: una imagen sin datos (p. ej. el reverso) no anula lo que
+      // ya se leyó de otra; solo falla si nada se pudo leer.
+      final dudosa = valores.values.any((v) => v.confianza < umbralConfianza);
+      final anterior = _lectura;
+      if (valores.isEmpty) {
+        _lectura = _autollenados.isEmpty
+            ? CobroEstadoProceso.fallido
+            : (anterior == CobroEstadoProceso.procesando ? null : anterior) ??
+                  (_dudosos.isEmpty ? CobroEstadoProceso.correcto : CobroEstadoProceso.dudoso);
+      } else {
+        _lectura = dudosa || _dudosos.isNotEmpty ? CobroEstadoProceso.dudoso : CobroEstadoProceso.correcto;
+      }
+      if (_lectura != CobroEstadoProceso.correcto) _desplegado = true;
     });
+    if (cedulaCambio) _verificarCliente();
     return lectura.confianza;
   }
 
@@ -321,10 +421,63 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
 
   Future<void> _quitar(DocumentoLocal d) async {
     await _almacen?.quitarDocumento(d.id);
-    setState(() => _docs = _docs.where((x) => x.id != d.id).toList());
+    setState(() {
+      _docs = _docs.where((x) => x.id != d.id).toList();
+      if (_avatarDe == d.id) {
+        _avatar = null;
+        _avatarDe = null;
+      }
+      if (!_docs.any((x) => x.tipo.startsWith('cedula'))) _lectura = null;
+    });
   }
 
-  // ------------------------------------------------------------------ método y fiador
+  // ------------------------------------------------------------------ datos, teléfono, método, fiador, nota
+
+  void _editado(CampoDocumento campo) {
+    _dudosos.remove(campo);
+    _autollenados.remove(campo);
+    if (campo == CampoDocumento.cedula) _verificarCliente();
+    _cambio();
+  }
+
+  Future<void> _elegirFecha() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final hoy = DateTime.now();
+    final actual = _fechaIso == null ? null : DateTime.tryParse(_fechaIso!);
+    final f = await showDatePicker(
+      context: context,
+      initialDate: actual ?? DateTime(hoy.year - 30, hoy.month, hoy.day),
+      firstDate: DateTime(1900),
+      lastDate: hoy,
+      initialEntryMode: DatePickerEntryMode.calendarOnly,
+    );
+    if (f == null) return;
+    // Abrir el selector y aceptar confirma la fecha, aunque no cambie.
+    _fechaIso = fechaIso(f);
+    _dudosos.remove(CampoDocumento.fechaNacimiento);
+    _autollenados.remove(CampoDocumento.fechaNacimiento);
+    _cambio();
+  }
+
+  Future<void> _elegirPais() async {
+    final p = await mostrarCobroHojaOpciones<String>(
+      context,
+      titulo: TextosSolicitud.paisTelefono,
+      opciones: [
+        for (final p in paisesTelefono)
+          CobroOpcionHoja(
+            valor: p,
+            etiqueta: TextosSolicitud.paises[p] ?? p,
+            detalle: prefijoTelefono(p),
+            inicio: CobroBandera(p),
+          ),
+      ],
+    );
+    if (p == null || p == _pais) return;
+    _paisTelefono = p;
+    _telefono.text = FormateadorTelefono(p).formatear(_telefono.text);
+    _cambio();
+  }
 
   Future<void> _elegirMetodo(ConfigSolicitud cfg) async {
     final m = await mostrarCobroHojaOpciones<String>(
@@ -357,6 +510,45 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     _cambio();
   }
 
+  Future<void> _editarNota() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (context) {
+        final t = context.tokens;
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            t.espacios.margenPantalla,
+            0,
+            t.espacios.margenPantalla,
+            t.espacios.l + MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(TextosSolicitud.nota, style: t.tipografia.titulo.copyWith(color: t.colores.texto)),
+              SizedBox(height: t.espacios.m),
+              CobroCampo(
+                key: const Key('solicitud.nota'),
+                etiqueta: TextosSolicitud.nota,
+                controller: _nota,
+                lineas: 4,
+                maxLargo: 500,
+                alCambiar: (_) => _cambio(),
+              ),
+              SizedBox(height: t.espacios.sm),
+              CobroBotonPrincipal(etiqueta: TextosSolicitud.listo, alPresionar: () => Navigator.of(context).pop()),
+            ],
+          ),
+        );
+      },
+    );
+    _cambio();
+  }
+
   // ------------------------------------------------------------------ validación y envío
 
   String? _errorMonto(ConfigSolicitud cfg) {
@@ -370,16 +562,18 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
 
   bool _valida(ConfigSolicitud cfg) {
     final m = montoDesdeTexto(_monto.text, decimales: _decimales);
-    final fecha = fechaIsoDesde(_fecha.text);
+    final fecha = _fechaIso;
     return !_procesando &&
         _faltantes(cfg).isEmpty &&
-        (!_existente || _cliente != null) &&
-        RegExp(r'^[0-9A-Za-z.\- ]{4,24}$').hasMatch(_cedula.text.trim()) &&
+        RegExp(r'^[0-9A-Za-z]{4,24}$').hasMatch(cedulaLimpia(_cedula.text)) &&
+        !_esCliente &&
+        !_verificandoCedula &&
         _nombres.text.trim().isNotEmpty &&
         _apellidos.text.trim().isNotEmpty &&
         fecha != null &&
-        fecha.compareTo(DateTime.now().toIso8601String().substring(0, 10)) <= 0 &&
-        _datosConfirmados &&
+        fecha.compareTo(fechaIso(DateTime.now())) <= 0 &&
+        _dudosos.isEmpty &&
+        telefonoE164(_pais, _telefono.text) != null &&
         m != null &&
         m >= cfg.montoMinimo &&
         m <= cfg.montoMaximo &&
@@ -406,9 +600,9 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
       await servicio.almacen.guardar(_armar(estado: previa?.estado ?? EstadoLocal.borrador));
       final r = await servicio.enviar(_id, reenvio: _reenvio);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(r == ResultadoEnvio.enviada ? TextosSolicitud.enviada : TextosSolicitud.pendienteEnvio),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(r == ResultadoEnvio.enviada ? TextosSolicitud.enviada : TextosSolicitud.pendienteEnvio)),
+      );
       context.pop(true);
     } on ErrorApi catch (e) {
       setState(() => _error = e.mensaje ?? TextosCore.errorInesperado);
@@ -418,6 +612,32 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
   }
 
   // ------------------------------------------------------------------ UI
+
+  /// Título y motivo del estado de la lectura (más lo que falte por cargar).
+  CobroEstadoLectura? _estadoLectura(ConfigSolicitud cfg) {
+    final faltan = _faltantes(cfg);
+    final falta = faltan.isEmpty ? null : TextosSolicitud.faltan(faltan.map(TextosSolicitud.tipo).toList());
+    if (_mensajeCaptura != null) {
+      return CobroEstadoLectura(estado: CobroEstadoProceso.fallido, titulo: _mensajeCaptura!, subtitulo: falta);
+    }
+    final estado = _lectura ?? (_procesando ? CobroEstadoProceso.procesando : null);
+    if (estado == null) return null;
+    final revisar = [
+      for (final c in CampoDocumento.values)
+        if (_dudosos.contains(c)) TextosSolicitud.camposRevisar[c.name] ?? c.name,
+    ];
+    final (titulo, motivo) = switch (estado) {
+      CobroEstadoProceso.procesando => (TextosSolicitud.leyendo, null),
+      CobroEstadoProceso.correcto => (TextosSolicitud.lecturaCorrecta, null),
+      CobroEstadoProceso.dudoso => (
+        TextosSolicitud.lecturaDudosa,
+        revisar.isEmpty ? null : TextosSolicitud.revisa(revisar),
+      ),
+      CobroEstadoProceso.fallido => (TextosSolicitud.lecturaFallida, TextosSolicitud.escribeDatos),
+    };
+    final subtitulo = [?motivo, if (estado != CobroEstadoProceso.procesando) ?falta].join('\n');
+    return CobroEstadoLectura(estado: estado, titulo: titulo, subtitulo: subtitulo.isEmpty ? null : subtitulo);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -430,9 +650,16 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
         hijos: [if (cfg == null && _cargado) const CobroMensaje(texto: TextosCore.errorInesperado)],
       );
     }
+    final gap = SizedBox(height: t.espacios.m);
     final faltan = _faltantes(cfg);
-    final gap = SizedBox(height: t.espacios.sm);
-    String? aviso(CampoDocumento c) => _dudosos.contains(c) ? TextosSolicitud.datoDudoso : null;
+    final hayCedula = _docs.any((d) => d.tipo.startsWith('cedula'));
+    final verDatos =
+        (hayCedula && _lectura != CobroEstadoProceso.procesando && !_procesando) ||
+        _cedula.text.isNotEmpty ||
+        _nombres.text.isNotEmpty;
+    final nombre = '${_nombres.text.trim()} ${_apellidos.text.trim()}'.trim();
+    final telefonoEscrito = _telefono.text.replaceAll(RegExp(r'\D'), '');
+    final telefonoMalo = telefonoEscrito.length >= 6 && telefonoE164(_pais, _telefono.text) == null;
 
     return CobroScaffoldModal(
       titulo: titulo,
@@ -441,7 +668,10 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_error != null) ...[CobroMensaje(key: const Key('solicitud.error'), texto: _error!), gap],
+          if (_error != null) ...[
+            CobroMensaje(key: const Key('solicitud.error'), texto: _error!),
+            SizedBox(height: t.espacios.sm),
+          ],
           CobroBotonPrincipal(
             key: const Key('solicitud.enviar'),
             etiqueta: _reenvio ? TextosSolicitud.reenviar : TextosSolicitud.enviar,
@@ -451,184 +681,151 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
         ],
       ),
       hijos: [
-        CobroSegmentado<bool>(
-          opciones: const [
-            CobroSegmento(false, TextosSolicitud.clienteNuevo),
-            CobroSegmento(true, TextosSolicitud.clienteExistente),
-          ],
-          seleccionado: _existente,
-          alCambiar: _reenvio
-              ? null
-              : (v) {
-                  _existente = v;
-                  if (!v) _cliente = null;
-                  _cambio();
-                },
-        ),
-        if (_existente) ...[
-          gap,
-          CobroCampo(
-            key: const Key('solicitud.cedulaBusqueda'),
-            etiqueta: TextosSolicitud.cedulaCliente,
-            controller: _cedulaBusqueda,
-            teclado: TextInputType.number,
-            accionTeclado: TextInputAction.search,
-            alEnviar: (_) => _buscarCliente(),
-            sufijo: IconButton(
-              tooltip: TextosSolicitud.buscar,
-              icon: const Icon(Icons.search_rounded),
-              onPressed: _buscarCliente,
-            ),
-          ),
-          if (_mensajeBusqueda != null) ...[
-            gap,
-            CobroMensaje(
-              texto: _mensajeBusqueda!,
-              tono: _cliente == null ? CobroTono.advertencia : CobroTono.exito,
-            ),
-          ],
-        ],
-        SizedBox(height: t.espacios.l),
         CobroZonaCarga(
           key: const Key('solicitud.documentos'),
-          titulo: TextosSolicitud.agregarDocumentos,
-          subtitulo: _mensajeCaptura ??
-              (faltan.isEmpty
-                  ? TextosSolicitud.documentosCompletos
-                  : TextosSolicitud.faltan(faltan.map(TextosSolicitud.tipo).toList())),
-          tonoSubtitulo: _mensajeCaptura != null
-              ? CobroTono.neutro
-              : (faltan.isEmpty ? CobroTono.exito : CobroTono.advertencia),
+          titulo: TextosSolicitud.subirImagenes,
+          subtitulo:
+              _mensajeCaptura ??
+              (faltan.toSet().containsAll(const ['cedula_frente', 'cedula_reverso'])
+                  ? TextosSolicitud.cedulaAmbosLados
+                  : (faltan.isEmpty ? null : TextosSolicitud.faltan(faltan.map(TextosSolicitud.tipo).toList()))),
           etiquetaAgregar: TextosSolicitud.agregarDocumento,
           alAgregar: _procesando ? null : () => _agregarDocumento(cfg),
-          hijos: [
-            if (_procesando) const LinearProgressIndicator(),
+          tituloCargado: TextosSolicitud.tituloCedula,
+          elementos: [
             for (final d in _docs)
-              CobroFilaMiniatura(
+              CobroMiniaturaCarga(
                 key: Key('solicitud.doc.${d.id}'),
-                miniatura: d.miniatura == null
-                    ? ColoredBox(
-                        color: t.colores.fondo,
-                        child: Icon(Icons.description_outlined, color: t.colores.textoSecundario),
-                      )
-                    : Image.memory(d.miniatura!, fit: BoxFit.cover, gaplessPlayback: true),
-                titulo: TextosSolicitud.tipo(d.tipo),
-                subtitulo: d.origen == 'camara' ? TextosSolicitud.tomarFoto : TextosSolicitud.elegirImagen,
-                alTocar: () => _cambiarTipo(d, cfg),
+                imagen: d.miniatura == null
+                    ? Icon(Icons.description_outlined, color: t.colores.textoSecundario)
+                    : Image.memory(d.miniatura!, gaplessPlayback: true),
+                etiqueta: TextosSolicitud.tipoCorto(d.tipo),
+                etiquetaQuitar: TextosSolicitud.quitarImagen(TextosSolicitud.tipoCorto(d.tipo)),
+                alTocar: _procesando ? null : () => _cambiarTipo(d, cfg),
                 alQuitar: _procesando ? null : () => _quitar(d),
-                etiquetaQuitar: TextosSolicitud.quitar,
               ),
           ],
+          estado: _estadoLectura(cfg),
         ),
-        const CobroSeccion(TextosSolicitud.datosSolicitante),
-        if (_nombreSeparado) ...[const CobroMensaje(texto: TextosSolicitud.nombreSeparado, tono: CobroTono.advertencia), gap],
-        CobroCampo(
-          key: const Key('solicitud.cedula'),
-          etiqueta: TextosSolicitud.cedula,
-          controller: _cedula,
-          teclado: TextInputType.number,
-          soloLectura: _existente && _cliente != null,
-          aviso: aviso(CampoDocumento.cedula),
-          alCambiar: (_) {
-            _dudosos.remove(CampoDocumento.cedula);
-            _autollenados.remove(CampoDocumento.cedula);
-            _datosConfirmados = false;
-            _cambio();
-          },
+        if (verDatos) ...[
+          gap,
+          CobroTarjetaPersona(
+            key: const Key('solicitud.datos'),
+            nombre: nombre.isEmpty ? TextosSolicitud.completaDatos : nombre,
+            nombreVacio: nombre.isEmpty,
+            detalle: _cedula.text,
+            avatar: _avatar == null ? null : MemoryImage(_avatar!),
+            desplegado: _desplegado,
+            alAlternar: () => setState(() => _desplegado = !_desplegado),
+            etiquetaDesplegar: TextosSolicitud.desplegarDatos,
+            etiquetaPlegar: TextosSolicitud.plegarDatos,
+            hijos: [
+              CobroGrupoCampos(
+                hijos: [
+                  CobroCampoEnLinea(
+                    key: const Key('solicitud.nombres'),
+                    etiqueta: TextosSolicitud.nombres,
+                    controller: _nombres,
+                    focusNode: _focos[CampoDocumento.nombres],
+                    capitalizacion: TextCapitalization.words,
+                    dudoso: _dudosos.contains(CampoDocumento.nombres),
+                    alCambiar: (_) => _editado(CampoDocumento.nombres),
+                  ),
+                  CobroCampoEnLinea(
+                    key: const Key('solicitud.apellidos'),
+                    etiqueta: TextosSolicitud.apellidos,
+                    controller: _apellidos,
+                    focusNode: _focos[CampoDocumento.apellidos],
+                    capitalizacion: TextCapitalization.words,
+                    dudoso: _dudosos.contains(CampoDocumento.apellidos),
+                    alCambiar: (_) => _editado(CampoDocumento.apellidos),
+                  ),
+                ],
+              ),
+              CobroGrupoCampos(
+                hijos: [
+                  CobroCampoEnLinea(
+                    key: const Key('solicitud.cedula'),
+                    etiqueta: TextosSolicitud.cedula,
+                    controller: _cedula,
+                    focusNode: _focos[CampoDocumento.cedula],
+                    teclado: cfg.paisDocumento == 'CO' ? TextInputType.number : TextInputType.text,
+                    formateadores: [FormateadorCedula(cfg.paisDocumento)],
+                    dudoso: _dudosos.contains(CampoDocumento.cedula),
+                    alCambiar: (_) => _editado(CampoDocumento.cedula),
+                  ),
+                ],
+              ),
+              CobroFilaChip(
+                key: const Key('solicitud.fecha'),
+                icono: Icons.calendar_today_outlined,
+                titulo: TextosSolicitud.nacimiento,
+                valor: _fechaIso == null ? TextosSolicitud.elegir : fechaCorta(_fechaIso!),
+                valorSeleccionado: _fechaIso != null,
+                compacta: true,
+                dudoso: _dudosos.contains(CampoDocumento.fechaNacimiento),
+                alTocar: _elegirFecha,
+              ),
+            ],
+          ),
+          if (_esCliente) ...[
+            SizedBox(height: t.espacios.sm),
+            const CobroMensaje(key: Key('solicitud.yaEsCliente'), texto: TextosSolicitud.yaEsCliente),
+          ],
+        ],
+        gap,
+        CobroCampoTelefono(
+          key: const Key('solicitud.telefono'),
+          pais: _pais,
+          prefijo: prefijoTelefono(_pais),
+          controller: _telefono,
+          pista: TextosSolicitud.telefono,
+          etiquetaPais: TextosSolicitud.paisTelefono,
+          alTocarPais: _elegirPais,
+          formateadores: [FormateadorTelefono(_pais)],
+          error: telefonoMalo ? TextosSolicitud.telefonoInvalido : null,
+          alCambiar: (_) => _cambio(),
         ),
         gap,
-        CobroCampo(
-          key: const Key('solicitud.nombres'),
-          etiqueta: TextosSolicitud.nombres,
-          controller: _nombres,
-          aviso: aviso(CampoDocumento.nombres),
-          alCambiar: (_) {
-            _dudosos.remove(CampoDocumento.nombres);
-            _autollenados.remove(CampoDocumento.nombres);
-            _datosConfirmados = false;
-            _cambio();
-          },
-        ),
-        gap,
-        CobroCampo(
-          key: const Key('solicitud.apellidos'),
-          etiqueta: TextosSolicitud.apellidos,
-          controller: _apellidos,
-          aviso: aviso(CampoDocumento.apellidos),
-          alCambiar: (_) {
-            _dudosos.remove(CampoDocumento.apellidos);
-            _autollenados.remove(CampoDocumento.apellidos);
-            _datosConfirmados = false;
-            _cambio();
-          },
-        ),
-        gap,
-        CobroCampo(
-          key: const Key('solicitud.fecha'),
-          etiqueta: TextosSolicitud.fechaNacimiento,
-          controller: _fecha,
-          teclado: TextInputType.datetime,
-          aviso: aviso(CampoDocumento.fechaNacimiento),
-          error: _fecha.text.isNotEmpty && fechaIsoDesde(_fecha.text) == null ? TextosCore.campoObligatorio : null,
-          alCambiar: (_) {
-            _dudosos.remove(CampoDocumento.fechaNacimiento);
-            _autollenados.remove(CampoDocumento.fechaNacimiento);
-            _datosConfirmados = false;
-            _cambio();
-          },
-        ),
-        CobroCasilla(
-          key: const Key('solicitud.confirmo'),
-          valor: _datosConfirmados,
-          texto: TextosSolicitud.confirmoDatos,
-          alCambiar: (v) {
-            _datosConfirmados = v;
-            if (v) {
-              _dudosos.clear();
-              _nombreSeparado = false;
-            }
-            _cambio();
-          },
-        ),
-        const CobroSeccion(TextosSolicitud.credito),
         CobroCampo(
           key: const Key('solicitud.monto'),
           etiqueta: TextosSolicitud.monto,
           controller: _monto,
           teclado: TextInputType.number,
           prefijo: '${ref.read(buildConfigProvider).moneda.codigo} ',
+          pista: '0',
           formateadores: [FormateadorMiles()],
           error: _errorMonto(cfg),
           ayuda: TextosSolicitud.rangoMonto(_fmt(cfg.montoMinimo), _fmt(cfg.montoMaximo)),
           alCambiar: (_) => _cambio(),
         ),
-        gap,
-        CobroFilaOpcion(
+        SizedBox(height: t.espacios.s),
+        CobroFilaChip(
           key: const Key('solicitud.metodo'),
+          icono: Icons.credit_card_outlined,
           titulo: TextosSolicitud.metodo,
-          valor: _metodo ?? TextosSolicitud.ninguno,
+          valor: _metodo ?? TextosSolicitud.elegir,
           valorSeleccionado: _metodo != null,
           alTocar: () => _elegirMetodo(cfg),
         ),
-        CobroFilaOpcion(
+        CobroFilaChip(
           key: const Key('solicitud.fiador'),
+          icono: Icons.person_outline_rounded,
           titulo: TextosSolicitud.fiador,
           valor: _fiador?.nombre ?? TextosSolicitud.ninguno,
-          valorSeleccionado: _fiador != null && (_estadoFiador?.apto ?? false),
           detalle: _fiador != null && (_estadoFiador?.apto ?? false) ? TextosSolicitud.fiadorApto : null,
           error: _fiador != null && !(_estadoFiador?.apto ?? false) ? motivoFiador(_estadoFiador) : null,
           alTocar: _elegirFiador,
         ),
-        gap,
-        CobroCampo(
-          key: const Key('solicitud.nota'),
-          etiqueta: TextosSolicitud.nota,
-          controller: _nota,
-          lineas: 3,
-          maxLargo: 500,
-          alCambiar: (_) => _cambio(),
+        CobroFilaChip(
+          key: const Key('solicitud.notaFila'),
+          icono: Icons.sticky_note_2_outlined,
+          titulo: TextosSolicitud.nota,
+          valor: _nota.text.trim().isEmpty ? TextosSolicitud.opcional : _nota.text.trim(),
+          valorSeleccionado: _nota.text.trim().isNotEmpty,
+          alTocar: _editarNota,
         ),
-        gap,
+        SizedBox(height: t.espacios.s),
         CobroCasilla(
           key: const Key('solicitud.consentimiento'),
           valor: _consentimiento,
@@ -649,8 +846,8 @@ String motivoFiador(EstadoFiador? e) {
   return TextosSolicitud.fiadorMaximo(e.fiaduriasActivas);
 }
 
-/// Búsqueda del fiador por cédula (ClientesContract). Devuelve (cliente, estado) o un cliente
-/// con id vacío para "sin fiador".
+/// Búsqueda del fiador por cédula (ClientesContract): el fiador sí es un cliente existente.
+/// Devuelve (cliente, estado) o un cliente con id vacío para "sin fiador".
 class _HojaFiador extends ConsumerStatefulWidget {
   const _HojaFiador();
 
@@ -674,7 +871,7 @@ class _EstadoHojaFiador extends ConsumerState<_HojaFiador> {
   Future<void> _buscar() async {
     setState(() => _buscando = true);
     final clientes = ref.read(registroModulosProvider).contrato<ClientesContract>();
-    final c = await clientes.buscarPorCedula(_cedula.text.trim());
+    final c = await clientes.buscarPorCedula(cedulaLimpia(_cedula.text));
     final e = c == null ? null : await clientes.evaluarFiador(c.id);
     if (!mounted) return;
     setState(() {

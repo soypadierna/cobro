@@ -2,7 +2,9 @@
 
 POST /procesar   cuerpo: la imagen (JPEG, PNG o WebP).
   -> {"codigos": [{"formato": str, "texto": str}],
-      "texto": str, "lineas": [{"texto": str, "confianza": float}], "confianza": float | null}
+      "texto": str, "lineas": [{"texto": str, "confianza": float}], "confianza": float | null,
+      "rostro": {"x": int, "y": int, "ancho": int, "alto": int} | null}
+  rostro: el rostro más grande (foto del carnet), en píxeles de la imagen recibida.
 GET  /health     -> {"estado": "ok"}
 
 Nunca escribe la imagen ni el texto en disco ni en los logs.
@@ -13,6 +15,8 @@ import json
 import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import cv2
+import numpy
 import zxingcpp
 from PIL import Image, ImageOps
 
@@ -27,6 +31,22 @@ def leer_codigos(img):
         if r.valid:
             codigos.append({"formato": r.format.name, "texto": r.text})
     return codigos
+
+
+# Cascada frontal que viene dentro de opencv-python-headless (sin descargar modelos aparte).
+CASCADA = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+
+
+def rostro(img):
+    gris = numpy.asarray(img.convert("L"))
+    lado = min(gris.shape)
+    caras = CASCADA.detectMultiScale(
+        gris, scaleFactor=1.1, minNeighbors=6, minSize=(max(24, lado // 12),) * 2,
+    )
+    if len(caras) == 0:
+        return None
+    x, y, w, h = max(caras, key=lambda c: c[2] * c[3])
+    return {"x": int(x), "y": int(y), "ancho": int(w), "alto": int(h)}
 
 
 def ocr(img):
@@ -92,7 +112,7 @@ class Manejador(BaseHTTPRequestHandler):
         except Exception:
             return self.responder(415, {"codigo": "imagen_invalida"})
         try:
-            resultado = {"codigos": leer_codigos(img), **ocr(img)}
+            resultado = {"codigos": leer_codigos(img), **ocr(img), "rostro": rostro(img)}
         except Exception:
             return self.responder(500, {"codigo": "error_ocr"})
         self.responder(200, resultado)

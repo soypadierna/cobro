@@ -40,14 +40,39 @@ class LineaOcr {
 /// Lo que se leyó de una imagen (ML Kit en Android o el servicio OCR del servidor).
 @immutable
 class LecturaDocumento {
-  const LecturaDocumento({this.codigos = const [], this.lineas = const [], this.confianza});
+  const LecturaDocumento({this.codigos = const [], this.lineas = const [], this.confianza, this.rostro});
   final List<CodigoLeido> codigos;
   final List<LineaOcr> lineas;
 
   /// Confianza media del OCR (null si el motor no la da).
   final double? confianza;
 
+  /// Rostro más grande de la imagen (la foto del carnet), en píxeles; null si no hay.
+  final RectanguloRostro? rostro;
+
   String get texto => lineas.map((l) => l.texto).join('\n');
+}
+
+/// Caja de un rostro en píxeles de la imagen leída.
+@immutable
+class RectanguloRostro {
+  const RectanguloRostro(this.x, this.y, this.ancho, this.alto);
+  final int x;
+  final int y;
+  final int ancho;
+  final int alto;
+
+  static RectanguloRostro? desdeJson(Object? j) {
+    if (j is! Map) return null;
+    final v = [j['x'], j['y'], j['ancho'], j['alto']];
+    if (v.any((e) => e is! num)) return null;
+    return RectanguloRostro(
+      (v[0]! as num).round(),
+      (v[1]! as num).round(),
+      (v[2]! as num).round(),
+      (v[3]! as num).round(),
+    );
+  }
 }
 
 /// Extrae datos de un documento de identidad de un país. Orden: código de barras / MRZ primero,

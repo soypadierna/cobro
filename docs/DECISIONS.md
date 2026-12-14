@@ -248,13 +248,42 @@ Formato: contexto, decisión y consecuencias. Una ADR aceptada no se edita: se r
 - **Espaciado y medidas:**
   - Escala 4/8/12/16/24/32 (`xs, s, sm, m, l, xl`); margen lateral de pantalla 24.
   - Campos y botón principal de 64 de alto; filas de opción y navegables de 56.
-- **Tipografía Figtree**, empaquetada en `packages/core/assets/fonts` (pesos 400/500/600/700, SIL OFL 1.1, `OFL.txt` junto a las fuentes). Nunca se descarga en runtime.
-  - Título de pantalla: 32, negrita, tracking −0.5.
+- **Tipografía Figtree**, empaquetada en `packages/core/assets/fonts` (pesos 400/500/600/700/800, SIL OFL 1.1, `OFL.txt` junto a las fuentes). Nunca se descarga en runtime.
+  - Título de pantalla: 32, peso 800, tracking −0.5.
   - Cuerpo 17; secundario 15.
 - **Componentes compartidos** en `theme/componentes.dart`: `CobroScaffoldModal`, `CobroSegmentado`, `CobroZonaCarga`, `CobroCampo` (con `aviso` para datos dudosos y `error`), `CobroFilaNavegable`, `CobroFilaOpcion`, `CobroBotonPrincipal` (deshabilitado y cargando). También `CobroBotonIcono`, `CobroChip`, `CobroCasilla`, `CobroEtiquetaEstado`, `CobroMensaje`, `CobroFilaMiniatura`, `CobroContenido`, `CobroTituloPantalla`, `CobroSeccion` y `mostrarCobroHojaOpciones`.
 - **`theme_overrides`** acepta las claves de `CobroColores.claves`. Se retiraron `secundario` y `borde` (ningún cliente las usaba).
+- **Ajuste "Nueva solicitud" (Fase 1):**
+  - Colores nuevos: `advertenciaIndicador` `#C77700` (punto de lectura dudosa; solo indicador, ≥ 3:1), `avisoFondo` `#FFF3DC` (fondo de campo dudoso; texto y secundario ≥ 4.5:1 encima), `iconoSecundario` `#8E8E93`, `linea` `#E8E8EC`, `lineaCampo` `#E2E2E6`, `avatarFondo` `#DDE3EC`, `avatarIcono` `#AEB7C5`, `textoDeshabilitado` `#9A9AA0`, `velo` (negro 62 %) y `sombra`.
+  - Márgenes de pantalla 28 arriba y 32 abajo; radios 20 (`bloque`), 18 (`miniatura`) y 26 (`botonCarga`).
+  - Tipografía: `destacado` 17/700, `seccionPequena` 15/700, `cuerpoMenor` 16, `nota` 14, `boton` 19/700. Título de pantalla con peso 800 (Figtree ExtraBold, del repositorio oficial `erikdkennedy/figtree`).
+  - Componentes en `theme/componentes_datos.dart`: `CobroZonaCarga` (vacía y con miniaturas), `CobroMiniaturaCarga`, `CobroEstadoLectura`, `CobroAvatar`, `CobroTextoDesvanecido`, `CobroTarjetaPersona`, `CobroGrupoCampos`, `CobroCampoEnLinea`, `CobroFilaChip`, `CobroBandera`, `CobroCampoTelefono`, `CobroBotonCircular`. Se retiró `CobroFilaMiniatura`.
 
 **Consecuencias.**
 - Cambiar el estilo = cambiar `packages/core/lib/src/theme/`. Los módulos no se tocan.
 - `tools/test/estilo_test.dart` recorre `app/lib`, `modules/*/lib` y `modules_mock/*/lib` y falla ante colores, fuentes, espaciados, medidas o radios literales.
 - `packages/core/test/componentes_test.dart` verifica el contraste y el comportamiento de los componentes.
+
+---
+
+## ADR-018 — Solicitud solo para cliente nuevo; teléfono del solicitante
+
+**Contexto.** El ajuste visual de "Nueva solicitud" quitó el selector "Cliente nuevo / existente". Un cliente que ya existe pide crédito por otro camino (fuera de esta fase). Además, la solicitud necesita un teléfono para contactar al solicitante.
+
+**Decisión.**
+- **Solo clientes nuevos.** Si la cédula ya es de un cliente, la app muestra "Esta cédula ya está registrada como cliente" y bloquea el envío (`ClientesContract.buscarPorCedula`). El servidor repite la validación con `ClientesBackendContract` y responde 422 `cedula_ya_cliente`. El campo `cliente_id` sale del cuerpo del envío y la columna queda en `NULL` (se conserva para filas viejas). El fiador sigue siendo un cliente existente.
+- **Teléfono obligatorio** en formato E.164:
+  - App: `phone_numbers_parser` formatea mientras se escribe y valida por país.
+  - Servidor: `libphonenumber-js` (metadatos `max`) lo valida en el esquema zod.
+  - País por defecto: `modulos.solicitud.config.pais_telefono` (`CO` | `CR`).
+- **Cifrado como la cédula** (ADR-016): columna `solicitudes.telefono_cifrado` (`bytea`, AAD `<slug>:solicitudes.telefono`). No lleva índice ciego: no se busca por teléfono. En la base local de la app vive dentro de SQLCipher.
+- **`telefono_cifrado` es nullable** (`002_telefono.sql`): las solicitudes previas no tienen teléfono. Toda solicitud nueva o reenviada lo exige. `DetalleSolicitud.telefono` es `null` solo en esas filas viejas.
+- **Rostro para el avatar:** recorte cuadrado de la cara del carnet, solo en memoria de la pantalla (no se guarda ni se envía aparte).
+  - Android: ML Kit Face Detection en el equipo.
+  - Windows: el servicio `ocr` devuelve `rostro` (OpenCV Haar frontal, la cara más grande). OpenCV va empaquetado en la imagen; no descarga modelos en runtime.
+  - Sin rostro: ícono de persona.
+- **Banderas:** SVG locales de `flag-icons` 7.8.0 (MIT, licencia junto a los archivos), solo CO y CR. Nunca se descargan.
+
+**Consecuencias.**
+- Habilitar otro país de teléfono = agregar su bandera y el código al enum de la config.
+- Haar falla con rostros de perfil o muy pequeños: ahí se muestra el ícono. Es solo visual; no afecta la validación.
