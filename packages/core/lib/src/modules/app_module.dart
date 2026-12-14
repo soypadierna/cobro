@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
+import '../sync/motor_sync.dart' show ParticipanteSync;
+
 /// Entrada del menú principal que aporta un módulo.
 @immutable
 class MenuEntry {
@@ -22,6 +24,9 @@ abstract class ModuleContext {
 
   /// Obtiene la implementación de un contrato requerido (de otro módulo).
   T contrato<T extends Object>();
+
+  /// Un módulo offline con tablas propias participa del sync (ver [ParticipanteSync]).
+  void registrarParticipanteSync(ParticipanteSync participante);
 }
 
 /// Contrato que cumple cada módulo. Un módulo solo importa `cobro_core`, nunca a otro módulo.

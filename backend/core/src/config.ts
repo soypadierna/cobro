@@ -30,6 +30,10 @@ const esquemaApi = z.object({
   DATA_DIR: z.string().default('/data'),
   MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(15 * 1024 * 1024),
   RETENCION_ANIOS: z.coerce.number().int().positive().default(5),
+  /** Secreto del que se derivan (HKDF) las llaves de cifrado de campos de cada cliente (ADR-016). */
+  CAMPOS_SECRET: secreto,
+  /** Servicio OCR interno (red docker "interna"); nunca expuesto. */
+  OCR_URL: z.url().default('http://ocr:8080'),
 });
 
 /** Configuración del migrador (comando aparte: migrar, crear-cliente, actualizar-cliente). */

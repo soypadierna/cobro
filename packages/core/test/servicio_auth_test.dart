@@ -85,6 +85,8 @@ void main() {
     secretos.valores[ClavesSecretas.refreshToken] = 'r0';
     await auth.restaurar();
     expect(auth.estado.value, isA<ConSesion>());
+    // Sin la base abierta, MotorSync (y los módulos offline) no existen tras reabrir la app.
+    expect(boveda.abierta, isNotNull);
   });
 
   test('dispositivo revocado: borra la clave de la base local, el archivo y los tokens', () async {

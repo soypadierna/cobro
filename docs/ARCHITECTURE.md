@@ -48,10 +48,32 @@ docs/                   este documento, CONTRACTS.md, DECISIONS.md, modules/_TEM
 **App.** Cada módulo exporta una clase `AppModule`: `id`, `version`, `dependsOn`, `provides`, `requires`, `permissions`, `supportsOffline`, `routes()`, `menuEntries()` y `register(ctx)`. Su `module.yaml` declara lo mismo más `entry` (el nombre de la clase). Una prueba verifica que coinciden.
 
 **Backend.** `backend/modules/<id>/index.ts` exporta `registerModule(app, ctx)` y trae `migrations/NNN_*.sql`. El `ModuleContext` ofrece:
-- `requierePermiso(permiso)`: exige sesión, el módulo habilitado para el cliente y el permiso.
+- `requierePermiso(permiso | [permisos])`: exige sesión, el módulo habilitado para el cliente y el permiso (con lista, basta uno).
 - `conTransaccion(req, fn)`: base del cliente, con el actor fijado para la auditoría.
 - `auditarLectura`.
-- `registrarManejadorSync`.
+- `registrarManejadorSync` y `publicarCambio(db, cambio)` (cambio para `/sync/pull`, opcionalmente solo para un usuario).
+- `proveer(nombre, impl)` / `contrato(nombre)`: contratos de backend (ADR-015).
+- `configCliente(db)`: la `config` del módulo para ese cliente (`tenant_modules.config`).
+- `campos(db)`: cifrado de campos sensibles e índice ciego (ADR-016).
+- `archivos`: guardar y leer archivos del cliente (idempotente por id).
+
+Los módulos que viven fuera de `backend/` importan solo `backend/core/src/sdk.ts`.
+
+**module.yaml** (formato completo en `docs/modules/_TEMPLATE.md`):
+
+```yaml
+id: solicitud
+version: 0.1.0
+entry: SolicitudModule
+depends: [clientes]
+provides: { app: [], backend: [SolicitudesContract] }
+requires: { app: [ClientesContract], backend: [ClientesBackendContract] }
+permissions: [solicitud.crear, solicitud.ver_propias, solicitud.ver_todas, solicitud.corregir]
+default_roles: { analista: [solicitud.crear], supervisor: [solicitud.ver_todas] }
+offline: true
+```
+
+**Config del cliente** (`clients/<slug>.yaml`): además de la marca, `moneda: { codigo, decimales }` (montos enteros en la unidad mínima) y, por módulo, `modulos.<id>.config`. El backend del módulo la valida (`validarConfig`) en `crear-cliente` / `actualizar-cliente`, se guarda en `tenant_modules.config` y la app la recibe en `/me` (`Sesion.configDe(id)`).
 
 Las rutas del módulo quedan bajo `/m/<id>/`.
 
@@ -99,6 +121,7 @@ Luego: `cd app && flutter build apk` / `flutter build windows`. La imagen de la 
 | Datos locales | SQLCipher (AES-256), clave cruda de 256 bits en Keystore/Keychain/DPAPI; nunca se abre sin cifrado |
 | Transporte | HTTPS con Caddy (HSTS, nosniff, `X-Frame-Options: DENY`, no-referrer); `Cache-Control: no-store` en la API |
 | Archivos | Solo por la API, con sesión y permiso. SHA-256 guardado, permisos 0600/0700, tipos permitidos (jpeg, png, webp, pdf), sin URLs públicas, descarga auditada |
+| Campos sensibles | Cédula, fecha de nacimiento y GPS cifrados por campo con AES-256-GCM, clave por cliente derivada de `CAMPOS_SECRET`; duplicados por índice ciego HMAC (ADR-016) |
 | Secretos | Solo en `infra/.env`. Los backups no incluyen las contraseñas de los roles |
 
 ### Storage de archivos y cifrado en reposo
@@ -117,6 +140,7 @@ Docker y la base de datos solo arrancan después de abrir el volumen (clave fuer
 ## 8. Offline y sync
 
 - **App:** la base cifrada tiene las tablas `outbox`, `entidades_sync` y `ajustes`. `MotorSync.encolar()` solo acepta módulos con `supportsOffline`; `sincronizar()` hace push y luego pull.
+- **Participantes:** un módulo con tablas propias registra un `ParticipanteSync` (`ctx.registrarParticipanteSync`): prepara el envío de cada operación (p. ej. subir documentos antes), adopta la respuesta y recibe sus cambios del pull. Sus datos no pasan por `entidades_sync`.
 - **API:** `/sync/push` es idempotente por UUIDv7. El servidor gana: un conflicto devuelve la versión del servidor y la app la adopta. `/sync/pull?cursor=` es paginado. Solo participan los módulos con `tenant_modules.offline = true`. Ver ADR-011.
 
 ## 9. Despliegue por país

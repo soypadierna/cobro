@@ -1,7 +1,9 @@
 import type { FastifyInstance, preHandlerHookHandler } from 'fastify';
 import type pg from 'pg';
 import type { Config } from '../config.js';
-import type { ManejadorSync } from '../sync/tipos.js';
+import type { CifradorCampos } from '../cripto/campos.js';
+import type { ServicioArchivos } from '../archivos/servicio.js';
+import type { CambioSync, ManejadorSync } from '../sync/tipos.js';
 import type { RegistroLectura } from '../auditoria/lecturas.js';
 import type { ContratosBackend, NombreContrato } from '../contracts/index.js';
 
@@ -43,8 +45,11 @@ export type ConTransaccion = <T>(
 /** Servicios del core que reciben los módulos de backend. */
 export interface ModuleContext {
   config: Config;
-  /** preHandler que exige sesión válida y el permiso dado (se verifica en la API, siempre). */
-  requierePermiso(permiso: string): preHandlerHookHandler[];
+  /**
+   * preHandler que exige sesión válida, el módulo habilitado y el permiso (se verifica en la API,
+   * siempre). Con una lista, basta cualquiera de ellos.
+   */
+  requierePermiso(permiso: string | readonly string[]): preHandlerHookHandler[];
   /** Transacción en la base del cliente del token, con usuario/dispositivo para la auditoría. */
   conTransaccion: ConTransaccion;
   /** Registra una lectura sensible en la auditoría (ej. ver una imagen). */
@@ -61,4 +66,15 @@ export interface ModuleContext {
    * requires.backend). Se resuelve al usarla, así el orden de registro no importa.
    */
   contrato<K extends NombreContrato>(nombre: K): ContratosBackend[K];
+  /**
+   * Config de este módulo para el cliente de la transacción (clients/<slug>.yaml →
+   * modulos.<id>.config, ya validada por validarConfig) y su moneda.
+   */
+  configCliente(db: pg.ClientBase): Promise<{ config: Record<string, unknown>; moneda: { codigo: string; decimales: number } }>;
+  /** Cifrador de campos del cliente de la transacción (ADR-016). */
+  campos(db: pg.ClientBase): Promise<CifradorCampos>;
+  /** Archivos del cliente (id del cliente, idempotente). Lectura: el módulo verifica permisos y audita. */
+  archivos: ServicioArchivos;
+  /** Publica un cambio para /sync/pull (con destinatario: solo a ese usuario). */
+  publicarCambio(db: pg.ClientBase, cambio: CambioSync): Promise<void>;
 }

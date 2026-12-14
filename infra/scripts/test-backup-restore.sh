@@ -47,5 +47,7 @@ echo "== verificar"
   # Limpieza
   dropdb '"$DB"'
   rm -rf /data/tenants/bkptest
+  # Este contenedor corre como root: /data vuelve al usuario de la API (node, 1000).
+  chown 1000:1000 /data/tenants
 '
 echo "OK: backup y restore verificados"

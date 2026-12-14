@@ -30,7 +30,13 @@ final motorSyncProvider = Provider<MotorSync?>((ref) {
   if (ref.watch(sesionProvider) == null) return null;
   final base = auth.boveda.abierta;
   if (base == null) return null;
-  return MotorSync(base: base, api: auth.api, modulosOffline: ref.watch(registroModulosProvider).modulosOffline);
+  final registro = ref.watch(registroModulosProvider);
+  return MotorSync(
+    base: base,
+    api: auth.api,
+    modulosOffline: registro.modulosOffline,
+    participantes: registro.participantesSync,
+  );
 });
 
 final apiAuditoriaProvider = Provider<ApiAuditoria>((ref) => ApiAuditoria(ref.watch(clienteApiProvider)));

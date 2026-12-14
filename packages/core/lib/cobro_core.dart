@@ -12,7 +12,7 @@ export 'src/contracts/revision_contract.dart';
 export 'src/modules/app_module.dart';
 export 'src/modules/registro_modulos.dart';
 export 'src/providers.dart';
-export 'src/storage/base_local.dart' show BaseLocal;
+export 'src/storage/base_local.dart' show BaseLocal, OutboxData;
 export 'src/storage/boveda_local.dart';
 export 'src/storage/secret_store.dart';
 export 'src/sync/motor_sync.dart';

@@ -17,6 +17,18 @@ export function nombreBdTenant(slug: string): string {
   return `cobro_t_${validarSlug(slug)}`;
 }
 
+/** Inverso de nombreBdTenant: el slug del cliente dueño de una base. */
+export function slugDeBase(base: string): string {
+  if (!base.startsWith('cobro_t_')) throw new Error('La base no es de un cliente');
+  return validarSlug(base.slice('cobro_t_'.length));
+}
+
+/** Slug del cliente de la transacción (cada cliente tiene su propia base). */
+export async function slugDeTx(db: import('pg').ClientBase): Promise<string> {
+  const r = await db.query<{ base: string }>('SELECT current_database() AS base');
+  return slugDeBase(r.rows[0]!.base);
+}
+
 /**
  * Contraseña del rol de un cliente: HMAC-SHA256(secreto, nombre). No se guarda en ningún lado
  * ni entra en los backups; se re-deriva cuando hace falta (ADR-004).

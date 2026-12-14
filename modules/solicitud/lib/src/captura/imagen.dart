@@ -1,0 +1,81 @@
+import 'dart:isolate';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:image/image.dart' as img;
+
+/// Lado mayor y calidad de las imágenes que se guardan y se envían.
+const ladoMaximo = 1600;
+const calidadJpeg = 75;
+const ladoMiniatura = 160;
+
+@immutable
+class ImagenProcesada {
+  const ImagenProcesada({required this.jpeg, required this.miniatura, required this.sha256});
+
+  /// JPEG, lado mayor ≤ 1600, calidad 75, sin EXIF ni otros metadatos.
+  final Uint8List jpeg;
+  final Uint8List miniatura;
+
+  /// SHA-256 (hex) de [jpeg]: el servidor lo verifica.
+  final String sha256;
+}
+
+class ImagenInvalida implements Exception {
+  @override
+  String toString() => 'ImagenInvalida';
+}
+
+/// Comprime y limpia una imagen (en un isolate). Usa el paquete `image` (Dart puro): el mismo
+/// resultado en Android y Windows. Formato JPEG: `image` no codifica WebP (ADR-016/solicitud.md).
+Future<ImagenProcesada> procesarImagen(Uint8List original) => Isolate.run(() => procesarImagenSinc(original));
+
+ImagenProcesada procesarImagenSinc(Uint8List original) {
+  final decodificada = img.decodeImage(original);
+  if (decodificada == null) throw ImagenInvalida();
+  // Aplica la orientación del EXIF antes de descartarlo.
+  var imagen = img.bakeOrientation(decodificada);
+  final mayor = imagen.width > imagen.height ? imagen.width : imagen.height;
+  if (mayor > ladoMaximo) {
+    imagen = imagen.width >= imagen.height
+        ? img.copyResize(imagen, width: ladoMaximo, interpolation: img.Interpolation.average)
+        : img.copyResize(imagen, height: ladoMaximo, interpolation: img.Interpolation.average);
+  }
+  imagen
+    ..exif = img.ExifData()
+    ..iccProfile = null
+    ..textData = null;
+  final jpeg = img.encodeJpg(imagen, quality: calidadJpeg);
+  final mini = imagen.width >= imagen.height
+      ? img.copyResize(imagen, width: ladoMiniatura)
+      : img.copyResize(imagen, height: ladoMiniatura);
+  mini.exif = img.ExifData();
+  return ImagenProcesada(
+    jpeg: jpeg,
+    miniatura: img.encodeJpg(mini, quality: 60),
+    sha256: sha256.convert(jpeg).toString(),
+  );
+}
+
+/// true si un JPEG trae EXIF, XMP o IPTC (misma regla que el servidor).
+bool jpegTieneMetadatos(Uint8List b) {
+  if (b.length < 4 || b[0] != 0xff || b[1] != 0xd8) return false;
+  var i = 2;
+  while (i + 4 <= b.length) {
+    if (b[i] != 0xff) return false;
+    final marcador = b[i + 1];
+    if (marcador == 0xd9 || marcador == 0xda) return false;
+    if (marcador >= 0xd0 && marcador <= 0xd7) {
+      i += 2;
+      continue;
+    }
+    final largo = (b[i + 2] << 8) | b[i + 3];
+    if (marcador == 0xe1) {
+      final cab = String.fromCharCodes(b.sublist(i + 4, (i + 4 + 29).clamp(0, b.length)));
+      if (cab.startsWith('Exif') || cab.startsWith('http://ns.adobe.com/xap/1.0/')) return true;
+    }
+    if (marcador == 0xed) return true;
+    i += 2 + largo;
+  }
+  return false;
+}

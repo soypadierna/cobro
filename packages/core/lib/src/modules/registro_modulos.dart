@@ -1,5 +1,6 @@
 import 'package:go_router/go_router.dart';
 
+import '../sync/motor_sync.dart' show ParticipanteSync;
 import 'app_module.dart';
 
 /// Contrato pedido que nadie registró. No debería ocurrir: el build tool lo impide.
@@ -23,6 +24,13 @@ class RegistroModulos implements ModuleContext {
   final List<String> errores;
 
   final Map<Type, Object> _contratos = {};
+  final Map<String, ParticipanteSync> _participantes = {};
+
+  /// Participantes del sync por módulo.
+  Map<String, ParticipanteSync> get participantesSync => Map.unmodifiable(_participantes);
+
+  @override
+  void registrarParticipanteSync(ParticipanteSync participante) => _participantes[participante.modulo] = participante;
 
   bool get valido => errores.isEmpty;
 

@@ -14,6 +14,17 @@ moneda:
 # Opcional: tokens de color del tema (ver packages/core/lib/src/theme/tokens.dart).
 theme_overrides: {}
 # Módulos aprobados (nombre del paquete en modules/ o modules_mock/).
-# revision_mock vuelve cuando exista el módulo solicitud (provee SolicitudesContract, Etapa 3).
 modules:
   - clientes_mock
+  - revision_mock
+  - solicitud
+# Configuración por módulo (la valida el backend del módulo al aplicar el cliente).
+modulos:
+  solicitud:
+    config:
+      metodos: [Efectivo, Transferencia]
+      documentos_requeridos: [cedula_frente, cedula_reverso]
+      documentos_opcionales: [comprobante_ingresos, recibo_servicio, foto_negocio, otro]
+      monto_minimo: 50000
+      monto_maximo: 2000000
+      pais_documento: CO

@@ -2,6 +2,7 @@ import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyRequest } from 'fastify';
 import { rutasArchivos } from './archivos/rutas.js';
+import { crearServicioArchivos } from './archivos/servicio.js';
 import { auditarLectura } from './auditoria/lecturas.js';
 import { PasswordAuthProvider, type AuthProvider } from './auth/provider.js';
 import { rutasAuth } from './auth/rutas.js';
@@ -9,12 +10,13 @@ import { conTransaccion, crearAutenticador, exigirPermiso } from './auth/sesion.
 import { Tokens } from './auth/tokens.js';
 import type { Config } from './config.js';
 import { ContratoNoDisponible, ErrorContrato, type ContratosBackend, type NombreContrato } from './contracts/index.js';
-import { Tenants } from './db/tenants.js';
+import { crearCifradorCampos, type CifradorCampos } from './cripto/campos.js';
+import { slugDeTx, Tenants } from './db/tenants.js';
 import { ErrorApi } from './http/errores.js';
 import type { ModuleContext, ModuloBackend, ModuloCatalogo } from './modules/tipos.js';
 import { rutasCuenta } from './rutas/cuenta.js';
 import { rutasSync } from './sync/rutas.js';
-import type { ManejadorSync } from './sync/tipos.js';
+import { publicarCambio, type ManejadorSync } from './sync/tipos.js';
 
 export interface OpcionesApp {
   cfg: Config;
@@ -105,6 +107,8 @@ export async function construirApp(o: OpcionesApp): Promise<App> {
     throw new Error(`Contratos de backend sin proveedor: ${faltan.join('; ')}. Regenera con tools/build_client.`);
   }
 
+  const cifradores = new Map<string, CifradorCampos>();
+  const archivos = crearServicioArchivos(cfg.DATA_DIR);
   for (const [id, modulo] of Object.entries(modulos)) {
     const meta = catalogo.get(id);
     // El módulo debe estar habilitado para el cliente del token, además del permiso.
@@ -118,6 +122,19 @@ export async function construirApp(o: OpcionesApp): Promise<App> {
       conTransaccion,
       auditarLectura,
       registrarManejadorSync: (m, manejador) => manejadoresSync.set(m, manejador),
+      configCliente: async (db) => {
+        const info = await tenants.info(await slugDeTx(db));
+        if (!info) throw new ErrorApi(404, 'cliente_no_encontrado');
+        return { config: info.configModulos[id] ?? {}, moneda: info.moneda };
+      },
+      campos: async (db) => {
+        const slug = await slugDeTx(db);
+        let c = cifradores.get(slug);
+        if (!c) cifradores.set(slug, (c = crearCifradorCampos(cfg.CAMPOS_SECRET, slug)));
+        return c;
+      },
+      archivos,
+      publicarCambio,
       proveer: (nombre, impl) => {
         if (meta && !(meta.proveeBackend ?? []).includes(nombre)) {
           throw new Error(`El módulo "${id}" provee ${nombre} sin declararlo en provides.backend`);

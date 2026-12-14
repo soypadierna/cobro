@@ -104,6 +104,8 @@ class ServicioAuth implements FuenteTokens {
         if (estado.value is! SinSesion) estado.value = const SinSesion();
         return;
       }
+      // Igual que al iniciar sesión: sin la base local abierta no hay sync ni módulos offline.
+      await boveda.abrir();
       await _cargarSesion();
     } on ErrorConexion {
       estado.value = const SinSesion(motivo: 'sin_conexion');

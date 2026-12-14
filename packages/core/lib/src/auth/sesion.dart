@@ -11,6 +11,8 @@ class Sesion {
     required this.permisos,
     required this.tenant,
     required this.modulos,
+    this.configModulos = const {},
+    this.moneda,
   });
 
   final String usuarioId;
@@ -25,6 +27,14 @@ class Sesion {
   /// Módulos habilitados para el cliente en el servidor.
   final List<String> modulos;
 
+  /// Config de cada módulo para este cliente (`clients/<slug>.yaml` → `modulos.<id>.config`).
+  final Map<String, Map<String, dynamic>> configModulos;
+
+  /// Moneda del cliente según el servidor (debe coincidir con la del build).
+  final ({String codigo, int decimales})? moneda;
+
+  Map<String, dynamic> configDe(String modulo) => configModulos[modulo] ?? const {};
+
   bool tiene(String permiso) => permisos.contains(permiso);
 
   factory Sesion.desdeJson(Map<String, dynamic> j) {
@@ -37,6 +47,14 @@ class Sesion {
       permisos: {for (final p in j['permisos'] as List<dynamic>) p as String},
       tenant: j['tenant'] as String,
       modulos: [for (final m in j['modulos'] as List<dynamic>) m as String],
+      configModulos: {
+        for (final e in ((j['config_modulos'] as Map<String, dynamic>?) ?? const {}).entries)
+          e.key: (e.value as Map).cast<String, dynamic>(),
+      },
+      moneda: switch (j['moneda']) {
+        {'codigo': final String c, 'decimales': final int d} => (codigo: c, decimales: d),
+        _ => null,
+      },
     );
   }
 }

@@ -7,3 +7,5 @@ export type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 export { z } from 'zod';
 export type { ModuleContext, ModuloBackend } from './modules/tipos.js';
 export * from './contracts/index.js';
+export type { CifradorCampos } from './cripto/campos.js';
+export type { ActorSync, CambioSync, ManejadorSync, OpSync, ResultadoOp } from './sync/tipos.js';

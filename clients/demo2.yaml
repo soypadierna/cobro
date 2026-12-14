@@ -11,3 +11,15 @@ moneda:
 theme_overrides: {}
 modules:
   - clientes_mock
+  - revision_mock
+  - solicitud
+# Configuración por módulo (la valida el backend del módulo al aplicar el cliente).
+modulos:
+  solicitud:
+    config:
+      metodos: [Efectivo, Transferencia]
+      documentos_requeridos: [cedula_frente, cedula_reverso]
+      documentos_opcionales: [comprobante_ingresos, recibo_servicio, foto_negocio, otro]
+      monto_minimo: 50000
+      monto_maximo: 2000000
+      pais_documento: CO

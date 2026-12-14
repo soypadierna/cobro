@@ -8,8 +8,8 @@ import type { FastifyInstance, preHandlerHookHandler } from 'fastify';
 import { z } from 'zod';
 import { conTransaccion, exigirPermiso } from '../auth/sesion.js';
 import { auditarLectura } from '../auditoria/lecturas.js';
+import { dirArchivos, rutaSegura } from './servicio.js';
 import type { Config } from '../config.js';
-import { validarSlug } from '../db/tenants.js';
 import { ErrorApi, noEncontrado, solicitudInvalida } from '../http/errores.js';
 import { parsear } from '../http/validar.js';
 
@@ -18,14 +18,7 @@ const esquemaId = z.object({ id: z.uuid() });
 
 /** /data/tenants/{slug}/files — en el host es un disco cifrado con LUKS. */
 export function dirArchivosTenant(cfg: Config, slug: string): string {
-  return resolve(cfg.DATA_DIR, 'tenants', validarSlug(slug), 'files');
-}
-
-/** Resuelve una ruta relativa sin permitir salir de la carpeta del cliente. */
-function rutaSegura(base: string, relativa: string): string {
-  const abs = resolve(base, relativa);
-  if (!abs.startsWith(base + sep)) throw new ErrorApi(500, 'ruta_invalida');
-  return abs;
+  return dirArchivos(cfg.DATA_DIR, slug);
 }
 
 /**

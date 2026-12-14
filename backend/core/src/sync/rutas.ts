@@ -70,7 +70,12 @@ export function rutasSync(
         if (!offline.has(op.modulo)) {
           res = { id: op.id, estado: 'rechazada', motivo: 'modulo_no_sincroniza' };
         } else {
-          res = await (manejadores.get(op.modulo) ?? manejadorGenerico).aplicar(db, op);
+          const s = req.sesion!;
+          res = await (manejadores.get(op.modulo) ?? manejadorGenerico).aplicar(db, op, {
+            usuarioId: s.usuarioId,
+            dispositivoId: s.dispositivoId,
+            permisos: s.permisos,
+          });
         }
         await db.query('INSERT INTO sync_ops (id, usuario_id, dispositivo_id, resultado) VALUES ($1, $2, $3, $4)', [
           op.id,
@@ -93,8 +98,9 @@ export function rutasSync(
       `SELECT cursor, modulo, entidad, entidad_id, operacion, version, datos
          FROM sync_cambios
         WHERE cursor > $1 AND modulo = ANY($2::text[])
+          AND (destinatario IS NULL OR destinatario = $4)
         ORDER BY cursor LIMIT $3`,
-      [q.cursor, modulos, q.limite + 1],
+      [q.cursor, modulos, q.limite + 1, req.sesion!.usuarioId],
     );
     const hayMas = r.rows.length > q.limite;
     const cambios = r.rows.slice(0, q.limite).map((c) => ({ ...c, cursor: Number(c.cursor) }));

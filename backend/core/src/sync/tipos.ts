@@ -24,7 +24,37 @@ export type ResultadoOp =
     }
   | { id: string; estado: 'rechazada'; motivo: string };
 
-/** Un módulo puede reemplazar el almacén genérico con su propia lógica. */
+/** Quién envía la operación (de la sesión; los permisos se leen de la base en cada petición). */
+export interface ActorSync {
+  usuarioId: string;
+  dispositivoId: string;
+  permisos: ReadonlySet<string>;
+}
+
+/**
+ * Un módulo puede reemplazar el almacén genérico con su propia lógica (tablas tipadas, sin
+ * datos sensibles en el jsonb genérico). Debe verificar los permisos del actor.
+ */
 export interface ManejadorSync {
-  aplicar(db: pg.ClientBase, op: OpSync): Promise<ResultadoOp>;
+  aplicar(db: pg.ClientBase, op: OpSync, actor: ActorSync): Promise<ResultadoOp>;
+}
+
+/** Cambio que /sync/pull entrega. Con destinatario, solo a ese usuario. */
+export interface CambioSync {
+  modulo: string;
+  entidad: string;
+  entidadId: string;
+  operacion: 'upsert' | 'delete';
+  version: number;
+  /** Solo datos que el destinatario puede ver; nada sensible que no necesite. */
+  datos: Record<string, unknown> | null;
+  destinatario: string | null;
+}
+
+export async function publicarCambio(db: pg.ClientBase, c: CambioSync): Promise<void> {
+  await db.query(
+    `INSERT INTO sync_cambios (modulo, entidad, entidad_id, operacion, version, datos, destinatario)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [c.modulo, c.entidad, c.entidadId, c.operacion, c.version, c.datos, c.destinatario],
+  );
 }

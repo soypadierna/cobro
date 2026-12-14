@@ -1,0 +1,23 @@
+# Módulo "solicitud" (Fase 1): solicitudes de crédito con documentos, offline.
+# Backend en backend/modules/solicitud. Dueño del estado de la solicitud (ADR-015).
+id: solicitud
+version: 0.1.0
+entry: SolicitudModule
+depends:
+  - clientes
+provides:
+  app: []
+  backend: [SolicitudesContract]
+requires:
+  app: [ClientesContract]
+  backend: [ClientesBackendContract]
+permissions:
+  - solicitud.crear
+  - solicitud.ver_propias
+  - solicitud.ver_todas
+  - solicitud.corregir
+default_roles:
+  analista: [solicitud.crear, solicitud.ver_propias, solicitud.corregir]
+  cobrador: [solicitud.crear, solicitud.ver_propias, solicitud.corregir]
+  supervisor: [solicitud.ver_todas]
+offline: true

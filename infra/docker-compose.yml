@@ -42,6 +42,8 @@ services:
       PORT: "3000"
       CONTROL_DB: ${CONTROL_DB:-cobro_control}
       TENANT_DB_PASSWORD_SECRET: ${TENANT_DB_PASSWORD_SECRET:?falta TENANT_DB_PASSWORD_SECRET}
+      CAMPOS_SECRET: ${CAMPOS_SECRET:?falta CAMPOS_SECRET}
+      OCR_URL: http://ocr:8080
       JWT_SECRET: ${JWT_SECRET:?falta JWT_SECRET}
       JWT_ISSUER: ${JWT_ISSUER:-cobro}
       ACCESS_TOKEN_TTL_SECONDS: ${ACCESS_TOKEN_TTL_SECONDS:-900}
@@ -116,7 +118,7 @@ services:
     restart: unless-stopped
     networks: [interna]
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
       interval: 10s
       timeout: 5s
       retries: 10

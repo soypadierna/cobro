@@ -1,0 +1,38 @@
+name: solicitud
+description: Módulo "solicitud" de Cobro (Fase 1). Solo depende de cobro_core.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.12.0
+  flutter: ">=3.44.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.13.0
+  flutter_riverpod: ^3.5.0
+  go_router: ^18.2.0
+  cobro_core:
+    path: ../../packages/core
+  drift: ^2.36.0
+  uuid: ^4.7.0
+  image: ^4.13.1
+  crypto: ^3.0.8
+  image_picker: ^1.2.4
+  geolocator: ^14.2.0
+  google_mlkit_document_scanner: ^0.7.2
+  google_mlkit_barcode_scanning: ^1.0.3
+  google_mlkit_text_recognition: ^1.0.3
+  path_provider: ^2.1.6
+  path: ^1.9.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlcipher

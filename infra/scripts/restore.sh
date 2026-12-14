@@ -63,6 +63,8 @@ if [[ -z "$SOLO_DB" && -d "$RESTORE_DIR/data" ]]; then
   echo "[restore] archivos /data"
   mkdir -p /data
   cp -a "$RESTORE_DIR/data/." /data/
+  # La API corre como node (1000): los archivos restaurados deben ser suyos.
+  chown -R 1000:1000 /data/tenants 2>/dev/null || true
 fi
 
 echo "[restore] ok. Re-deriva los roles y la API: infra/scripts/migrar.sh && docker compose restart api"

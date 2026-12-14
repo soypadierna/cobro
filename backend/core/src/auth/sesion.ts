@@ -64,10 +64,12 @@ export function crearAutenticador(tokens: Tokens, tenants: Tenants): preHandlerH
   };
 }
 
-export function exigirPermiso(permiso: string): preHandlerHookHandler {
+/** Exige el permiso; con una lista, basta cualquiera. */
+export function exigirPermiso(permiso: string | readonly string[]): preHandlerHookHandler {
+  const permisos = typeof permiso === 'string' ? [permiso] : permiso;
   return async function verificarPermiso(req: FastifyRequest): Promise<void> {
     if (!req.sesion) throw noAutenticado();
-    if (!req.sesion.permisos.has(permiso)) throw sinPermiso();
+    if (!permisos.some((p) => req.sesion!.permisos.has(p))) throw sinPermiso();
   };
 }
 

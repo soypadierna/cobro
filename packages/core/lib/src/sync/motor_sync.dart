@@ -14,6 +14,20 @@ class ModuloSinOffline implements Exception {
   String toString() => 'El módulo "$modulo" no declara supportsOffline';
 }
 
+/// Un módulo con tablas propias (p. ej. documentos como BLOB) participa del sync:
+/// - [prepararEnvio] arma los datos de una operación justo antes de enviarla, desde sus tablas
+///   (así el outbox genérico no guarda datos sensibles) y sube lo que haga falta antes (archivos).
+/// - [alResolver] recibe el resultado del servidor para sus operaciones.
+/// - [alRecibir] recibe los cambios de /sync/pull de su módulo.
+/// Para estos módulos, la copia local genérica (EntidadesSync) guarda solo la versión y lo que
+/// llega por /sync/pull, nunca los datos enviados.
+abstract class ParticipanteSync {
+  String get modulo;
+  Future<Map<String, Object?>?> prepararEnvio(BaseLocal base, ClienteApi api, OutboxData op);
+  Future<void> alResolver(BaseLocal base, OutboxData op, Map<String, dynamic> resultado);
+  Future<void> alRecibir(BaseLocal base, Map<String, dynamic> cambio);
+}
+
 /// Resumen de una sincronización.
 class ResultadoSync {
   ResultadoSync({this.aplicadas = 0, this.conflictos = 0, this.rechazadas = 0, this.recibidos = 0});
@@ -27,12 +41,18 @@ class ResultadoSync {
 /// Los ids de operación son UUIDv7 generados aquí: reenviar es idempotente en el servidor.
 /// En conflictos, el servidor tiene la última palabra: se adopta su versión.
 class MotorSync {
-  MotorSync({required this.base, required this.api, required Set<String> modulosOffline})
-      : modulosOffline = Set.unmodifiable(modulosOffline);
+  MotorSync({
+    required this.base,
+    required this.api,
+    required Set<String> modulosOffline,
+    Map<String, ParticipanteSync> participantes = const {},
+  })  : modulosOffline = Set.unmodifiable(modulosOffline),
+        participantes = Map.unmodifiable(participantes);
 
   final BaseLocal base;
   final ClienteApi api;
   final Set<String> modulosOffline;
+  final Map<String, ParticipanteSync> participantes;
 
   static const _claveCursor = 'sync.cursor';
   static const _lote = 200;
@@ -82,30 +102,32 @@ class MotorSync {
     while (true) {
       final ops = (await pendientes()).take(_lote).toList();
       if (ops.isEmpty) return;
-      final resp = await api.post('/sync/push', {
-        'ops': [
-          for (final o in ops)
-            {
-              'id': o.id,
-              'modulo': o.modulo,
-              'entidad': o.entidad,
-              'entidad_id': o.entidadId,
-              'operacion': o.operacion,
-              'version_base': o.versionBase,
-              'datos': o.datos == null ? null : jsonDecode(o.datos!),
-            },
-        ],
-      });
+      final cuerpo = <Map<String, Object?>>[];
+      for (final o in ops) {
+        final p = participantes[o.modulo];
+        cuerpo.add({
+          'id': o.id,
+          'modulo': o.modulo,
+          'entidad': o.entidad,
+          'entidad_id': o.entidadId,
+          'operacion': o.operacion,
+          'version_base': o.versionBase,
+          'datos': p != null ? await p.prepararEnvio(base, api, o) : (o.datos == null ? null : jsonDecode(o.datos!)),
+        });
+      }
+      final resp = await api.post('/sync/push', {'ops': cuerpo});
       final porId = {for (final o in ops) o.id: o};
       await base.transaction(() async {
         for (final res in (resp['resultados'] as List<dynamic>).cast<Map<String, dynamic>>()) {
           final op = porId[res['id']];
           if (op == null) continue;
+          final participante = participantes[op.modulo];
+          if (participante != null) await participante.alResolver(base, op, res);
           switch (res['estado']) {
             case 'aplicada':
               r.aplicadas++;
               await _guardarEntidad(op.modulo, op.entidad, op.entidadId, res['version'] as int,
-                  op.operacion == 'delete' ? null : op.datos, op.operacion == 'delete');
+                  op.operacion == 'delete' || participante != null ? null : op.datos, op.operacion == 'delete');
               await (base.delete(base.outbox)..where((o) => o.id.equals(op.id))).go();
             case 'conflicto':
               r.conflictos++;
@@ -133,6 +155,7 @@ class MotorSync {
         for (final c in cambios) {
           if (!modulosOffline.contains(c['modulo'])) continue;
           r.recibidos++;
+          await participantes[c['modulo']]?.alRecibir(base, c);
           await _guardarEntidad(c['modulo'] as String, c['entidad'] as String, c['entidad_id'] as String,
               c['version'] as int, c['datos'] == null ? null : jsonEncode(c['datos']), c['operacion'] == 'delete');
         }

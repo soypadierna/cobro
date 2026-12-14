@@ -4,6 +4,8 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '../src/build_client/build_client.dart';
+import '../src/build_client/modelo.dart';
+import '../src/build_client/validacion.dart';
 
 /// Raíz real del repo: funciona con `dart test` desde tools/ o desde la raíz (dart test tools/test).
 final raizRepo = p.basename(Directory.current.path) == 'tools' ? Directory.current.parent.path : Directory.current.path;
@@ -222,30 +224,47 @@ modules: []
   });
 
   group('repo real', () {
-    test('demo.yaml con revision_mock y sin clientes_mock falla con mensajes claros', () async {
+    // Solo valida (no escribe): ConfigCliente.leer + resolverModulos + validarModulos.
+    void validar(String yaml) {
       final tmp = Directory.systemTemp.createTempSync('cobro_demo_');
       addTearDown(() => tmp.deleteSync(recursive: true));
-      final original = File(p.join(raizRepo, 'clients', 'demo.yaml')).readAsStringSync();
-      final sinClientes = original
-          .replaceAll(RegExp(r'^\s*- clientes_mock\s*$', multiLine: true), '  - revision_mock')
-          .replaceAll('logo: assets/', 'logo: ${p.join(raizRepo, 'clients', 'assets').replaceAll(r'\', '/')}/')
-          .replaceAll('icon: assets/', 'icon: ${p.join(raizRepo, 'clients', 'assets').replaceAll(r'\', '/')}/');
-      final yaml = File(p.join(tmp.path, 'demo.yaml'))..writeAsStringSync(sinClientes);
-      await expectLater(
-        construirCliente(raiz: raizRepo, rutaYaml: yaml.path, pubGet: false),
+      final assets = p.join(raizRepo, 'clients', 'assets').replaceAll(r'\', '/');
+      final ruta = p.join(tmp.path, 'demo.yaml');
+      File(ruta).writeAsStringSync(
+        yaml.replaceAll('logo: assets/', 'logo: $assets/').replaceAll('icon: assets/', 'icon: $assets/'),
+      );
+      final c = ConfigCliente.leer(ruta, mostrar: 'demo.yaml');
+      validarModulos(c, resolverModulos(raizRepo, c));
+    }
+
+    final original = File(p.join(raizRepo, 'clients', 'demo.yaml')).readAsStringSync();
+
+    test('demo.yaml real es válido', () => validar(original));
+
+    test('demo.yaml sin clientes_mock falla con mensajes claros (app y backend)', () {
+      final sinClientes = original.replaceAll(RegExp(r'^\s*- clientes_mock\s*\n', multiLine: true), '');
+      expect(sinClientes, isNot(contains('clientes_mock')));
+      expect(
+        () => validar(sinClientes),
         throwsA(
           isA<ErrorBuild>().having(
             (e) => e.toString(),
             'mensaje',
             allOf(
-              contains('revision_mock'),
+              contains('solicitud'),
               contains('depende de "clientes"'),
               contains('ClientesContract'),
-              contains('SolicitudesContract'),
+              contains('ClientesBackendContract'),
             ),
           ),
         ),
       );
+    });
+
+    test('demo.yaml sin revision_mock sigue siendo válido (nadie lo requiere)', () {
+      final sinRevision = original.replaceAll(RegExp(r'^\s*- revision_mock\s*\n', multiLine: true), '');
+      expect(sinRevision, isNot(contains('- revision_mock')));
+      validar(sinRevision);
     });
   });
 }

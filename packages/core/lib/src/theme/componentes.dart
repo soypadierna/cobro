@@ -584,9 +584,13 @@ class CobroChip extends StatelessWidget {
                   Icon(icono, size: t.tipografia.secundario.fontSize, color: frente),
                   SizedBox(width: t.espacios.xs),
                 ],
-                Text(
-                  etiqueta,
-                  style: t.tipografia.secundario.copyWith(color: frente, fontWeight: FontWeight.w600),
+                Flexible(
+                  child: Text(
+                    etiqueta,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.tipografia.secundario.copyWith(color: frente, fontWeight: FontWeight.w600),
+                  ),
                 ),
               ],
             ),
@@ -800,6 +804,8 @@ Future<T?> mostrarCobroHojaOpciones<T>(
   required List<CobroOpcionHoja<T>> opciones,
   String? titulo,
 }) {
+  // Sin esto, al cerrar la hoja el foco vuelve al último campo y reabre el teclado.
+  FocusManager.instance.primaryFocus?.unfocus();
   return showModalBottomSheet<T>(
     context: context,
     useSafeArea: true,

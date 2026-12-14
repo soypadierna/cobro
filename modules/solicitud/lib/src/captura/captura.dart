@@ -1,0 +1,214 @@
+import 'dart:io';
+
+import 'package:cobro_core/cobro_core.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart';
+import 'package:google_mlkit_document_scanner/google_mlkit_document_scanner.dart';
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:uuid/uuid.dart';
+
+import '../extraccion/extractor.dart';
+
+/// Imagen recién capturada (bytes en memoria; nunca queda en la galería ni en carpetas públicas).
+@immutable
+class Captura {
+  const Captura({required this.bytes, required this.origen, required this.capturadoAt});
+  final Uint8List bytes;
+
+  /// 'camara' | 'galeria'
+  final String origen;
+  final DateTime capturadoAt;
+}
+
+@immutable
+class Gps {
+  const Gps(this.lat, this.lon, this.precisionM);
+  final double lat;
+  final double lon;
+  final double? precisionM;
+}
+
+/// De dónde salen las imágenes. Android: escáner de documentos de ML Kit (o cámara) y galería.
+/// Windows: solo elegir un archivo.
+abstract class FuenteCaptura {
+  bool get puedeUsarCamara;
+  Future<Captura?> tomarFoto();
+  Future<Captura?> elegirImagen();
+}
+
+/// Lee códigos y texto. Android: ML Kit en el equipo (sin conexión). Windows: servicio OCR del
+/// servidor (Tesseract + zxing) a través de la API.
+abstract class LectorDocumento {
+  Future<LecturaDocumento> leer(Uint8List jpeg);
+}
+
+/// Carpeta privada de la app para temporales (se borran enseguida).
+Future<Directory> _temporalPrivado() async {
+  final d = Directory(p.join((await getApplicationCacheDirectory()).path, 'solicitud_tmp'));
+  return d.create(recursive: true);
+}
+
+Future<void> _borrar(String? ruta) async {
+  if (ruta == null) return;
+  try {
+    await File(ruta).delete();
+  } on FileSystemException {
+    // ya no existe
+  }
+}
+
+class FuenteCapturaAndroid implements FuenteCaptura {
+  @override
+  bool get puedeUsarCamara => true;
+
+  @override
+  Future<Captura?> tomarFoto() async {
+    try {
+      final escaner = DocumentScanner(
+        options: DocumentScannerOptions(
+          documentFormats: const {DocumentFormat.jpeg},
+          mode: ScannerMode.full,
+          pageLimit: 1,
+          isGalleryImport: false,
+        ),
+      );
+      try {
+        final r = await escaner.scanDocument();
+        final ruta = r.images?.firstOrNull;
+        if (ruta == null) return null;
+        final bytes = await File(ruta).readAsBytes();
+        await _borrar(ruta);
+        return Captura(bytes: bytes, origen: 'camara', capturadoAt: DateTime.now().toUtc());
+      } finally {
+        await escaner.close();
+      }
+    } on PlatformException catch (e) {
+      // El usuario canceló, o el escáner no está disponible: cámara simple.
+      if (e.code.toLowerCase().contains('cancel')) return null;
+      return _camaraSimple();
+    }
+  }
+
+  Future<Captura?> _camaraSimple() async {
+    final f = await ImagePicker().pickImage(source: ImageSource.camera, requestFullMetadata: false);
+    if (f == null) return null;
+    final bytes = await f.readAsBytes();
+    await _borrar(f.path); // copia temporal en la caché de la app
+    return Captura(bytes: bytes, origen: 'camara', capturadoAt: DateTime.now().toUtc());
+  }
+
+  @override
+  Future<Captura?> elegirImagen() async {
+    final f = await ImagePicker().pickImage(source: ImageSource.gallery, requestFullMetadata: false);
+    if (f == null) return null;
+    final bytes = await f.readAsBytes();
+    await _borrar(f.path); // en Android es una copia en la caché de la app
+    return Captura(bytes: bytes, origen: 'galeria', capturadoAt: DateTime.now().toUtc());
+  }
+}
+
+class FuenteCapturaEscritorio implements FuenteCaptura {
+  @override
+  bool get puedeUsarCamara => false;
+
+  @override
+  Future<Captura?> tomarFoto() async => null;
+
+  @override
+  Future<Captura?> elegirImagen() async {
+    // En escritorio el archivo es del usuario: se lee y no se toca.
+    final f = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (f == null) return null;
+    return Captura(bytes: await f.readAsBytes(), origen: 'galeria', capturadoAt: DateTime.now().toUtc());
+  }
+}
+
+FuenteCaptura fuenteCapturaPlataforma() =>
+    !kIsWeb && (Platform.isAndroid || Platform.isIOS) ? FuenteCapturaAndroid() : FuenteCapturaEscritorio();
+
+/// De dónde salen las imágenes. Las pruebas de integración lo reemplazan (sin diálogo nativo).
+final fuenteCapturaProvider = Provider<FuenteCaptura>((ref) => fuenteCapturaPlataforma());
+
+class LectorMlKit implements LectorDocumento {
+  @override
+  Future<LecturaDocumento> leer(Uint8List jpeg) async {
+    final dir = await _temporalPrivado();
+    final ruta = p.join(dir.path, '${const Uuid().v4()}.jpg');
+    await File(ruta).writeAsBytes(jpeg, flush: true);
+    final codigos = BarcodeScanner(formats: [BarcodeFormat.pdf417, BarcodeFormat.qrCode]);
+    final texto = TextRecognizer(script: TextRecognitionScript.latin);
+    try {
+      final imagen = InputImage.fromFilePath(ruta);
+      final barras = await codigos.processImage(imagen);
+      final reconocido = await texto.processImage(imagen);
+      final lineas = [
+        for (final b in reconocido.blocks)
+          for (final l in b.lines) LineaOcr(l.text, l.confidence),
+      ];
+      final confs = [for (final l in lineas) ?l.confianza];
+      return LecturaDocumento(
+        codigos: [
+          for (final b in barras)
+            if (b.rawValue != null) CodigoLeido(b.format.name, b.rawValue!),
+        ],
+        lineas: lineas,
+        confianza: confs.isEmpty ? null : confs.reduce((a, b) => a + b) / confs.length,
+      );
+    } finally {
+      await codigos.close();
+      await texto.close();
+      await _borrar(ruta);
+    }
+  }
+}
+
+class LectorServidor implements LectorDocumento {
+  LectorServidor(this.api);
+  final ClienteApi api;
+
+  @override
+  Future<LecturaDocumento> leer(Uint8List jpeg) async {
+    final r = await api.enviarArchivo('POST', '/m/solicitud/ocr', jpeg, nombre: 'documento.jpg', mime: 'image/jpeg');
+    return LecturaDocumento(
+      codigos: [
+        for (final c in (r['codigos'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>())
+          CodigoLeido(c['formato'] as String, c['texto'] as String),
+      ],
+      lineas: [
+        for (final l in (r['lineas'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>())
+          LineaOcr(l['texto'] as String, (l['confianza'] as num?)?.toDouble()),
+      ],
+      confianza: (r['confianza'] as num?)?.toDouble(),
+    );
+  }
+}
+
+LectorDocumento lectorPlataforma(ClienteApi api) =>
+    !kIsWeb && (Platform.isAndroid || Platform.isIOS) ? LectorMlKit() : LectorServidor(api);
+
+/// Ubicación actual si el usuario lo permite; null si no (nunca bloquea la captura).
+Future<Gps?> ubicacionActual() async {
+  try {
+    if (!await Geolocator.isLocationServiceEnabled()) return null;
+    var permiso = await Geolocator.checkPermission();
+    if (permiso == LocationPermission.denied) permiso = await Geolocator.requestPermission();
+    if (permiso == LocationPermission.denied || permiso == LocationPermission.deniedForever) return null;
+    // En Android se usa el LocationManager del sistema: el proveedor de Play services abre en
+    // cada captura el diálogo de "Precisión de la ubicación" de Google si está apagada.
+    const limite = Duration(seconds: 10);
+    final pos = await Geolocator.getCurrentPosition(
+      locationSettings: Platform.isAndroid
+          ? AndroidSettings(accuracy: LocationAccuracy.high, timeLimit: limite, forceLocationManager: true)
+          : const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: limite),
+    );
+    return Gps(pos.latitude, pos.longitude, pos.accuracy);
+  } on Exception {
+    return null;
+  }
+}

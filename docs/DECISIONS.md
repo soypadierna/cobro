@@ -207,6 +207,29 @@ Formato: contexto, decisión y consecuencias. Una ADR aceptada no se edita: se r
 
 ---
 
+## ADR-016 — Cifrado de campos sensibles en la base (AES-256-GCM + índice ciego HMAC)
+
+**Contexto.** La solicitud guarda cédula, fecha de nacimiento y la ubicación de cada captura. El cifrado del disco (LUKS, ADR-005) no protege contra un dump de la base, un backup filtrado o una consulta con un rol con más permisos de los debidos. Además hay que detectar cédulas duplicadas sin guardarlas en claro.
+
+**Decisión.**
+- **Secreto raíz:** `CAMPOS_SECRET` (≥ 32 bytes aleatorios) en `infra/.env`. Nunca en el código, en la base ni en los backups de la base.
+- **Claves por cliente con HKDF-SHA256** (sal `cobro-campos-v1`):
+  - `info = aes:<slug>` → clave AES-256 para cifrar;
+  - `info = hmac:<slug>` → clave HMAC-SHA256 para el índice ciego.
+  - Un dump de la base de un cliente no sirve con las claves de otro.
+- **Formato del valor cifrado** (`bytea`): `0x01 | iv (12) | tag (16) | ciphertext`. AES-256-GCM con IV aleatorio y AAD `<slug>:<campo>`: un valor copiado a otra columna o a otro cliente no descifra.
+- **Índice ciego:** `HMAC(clave_hmac, campo ‖ valor normalizado)`. Para identificadores se quitan espacios, puntos y guiones y se pasa a mayúsculas, así `1.234.567.890` y `1234567890` coinciden. Solo admite igualdad (la unicidad de la solicitud activa por cédula es un índice parcial único sobre `cedula_hmac`).
+- **API para módulos:** `ctx.campos(db)` devuelve el cifrador del cliente de esa conexión (`cifrar`, `descifrar`, `indice`). El slug sale de `current_database()`, no del request.
+- **Nunca en logs:** los valores descifrados solo salen en la respuesta del endpoint con permiso y lectura auditada. Los errores de validación no repiten el valor.
+- **Campos cifrados hoy:** `solicitudes.cedula_cifrada`, `solicitudes.fecha_nacimiento_cifrada`, `solicitud_documentos.gps_cifrado`.
+
+**Consecuencias.**
+- **Perder `CAMPOS_SECRET` = perder esos campos.** Se respalda fuera del servidor, aparte de los backups de restic, igual que `RESTIC_PASSWORD`.
+- Rotación: el byte de versión (`0x01`) permite agregar una clave nueva y re-cifrar en una migración de datos. No está implementada.
+- No se puede buscar por prefijo ni ordenar por los campos cifrados.
+
+---
+
 ## ADR-017 — Sistema visual: tokens, Figtree y componentes compartidos
 
 **Contexto.** La Fase 0 usó un tema neutro de placeholder. La Fase 1 define el estilo final y lo aplica sin tocar la lógica de los módulos.

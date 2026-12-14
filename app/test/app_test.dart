@@ -38,8 +38,8 @@ void main() {
             'usuario': {'id': 'u1', 'usuario': 'jefe', 'nombre': 'Jefa Demo', 'rol': 'jefe'},
             'tenant': 'demo',
             'dispositivo_id': 'd1',
-            'permisos': ['clientes.ver', 'revision.ver', 'revision.decidir'],
-            'modulos': ['clientes', 'revision'],
+            'permisos': ['clientes.ver', 'revision.ver', 'revision.decidir', 'solicitud.crear', 'solicitud.ver_propias', 'solicitud.ver_todas'],
+            'modulos': ['clientes', 'revision', 'solicitud'],
           });
       }
       return _json({'codigo': 'no_encontrado'}, 404);
