@@ -7,5 +7,6 @@ const buildConfig = BuildConfig(
   tenantSlug: 'demo',
   appName: 'Cobro Demo',
   logoAsset: 'assets/branding/logo.png',
+  moneda: Moneda(codigo: 'COP', decimales: 0),
   themeOverrides: {},
 );

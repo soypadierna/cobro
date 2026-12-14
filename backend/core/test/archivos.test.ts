@@ -3,8 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { nombreBdTenant, poolAdmin } from '../src/db/tenants.js';
-import { appPrueba, auth, cfg, crearTenantPrueba, login, type TenantPrueba } from './ayudas.js';
+import { appPrueba, auth, cfg, crearTenantPrueba, login, type TenantPrueba, poolTenant } from './ayudas.js';
 
 function multipart(contenido: Buffer, mime: string): { payload: Buffer; headers: Record<string, string> } {
   const limite = '----cobroprueba';
@@ -39,7 +38,7 @@ describe('archivos', () => {
     expect(sha256).toBe(createHash('sha256').update(png).digest('hex'));
     expect(tamano).toBe(png.length);
 
-    const pool = poolAdmin(cfg(), nombreBdTenant(t.slug), 1);
+    const pool = poolTenant(t.slug);
     const fila = await pool.query<{ ruta: string }>('SELECT ruta FROM archivos WHERE id = $1', [id]);
     expect(existsSync(join(cfg().DATA_DIR, 'tenants', t.slug, 'files', fila.rows[0]!.ruta))).toBe(true);
 

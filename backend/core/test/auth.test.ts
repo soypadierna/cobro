@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { poolAdmin, nombreBdTenant } from '../src/db/tenants.js';
-import { appPrueba, auth, cfg, crearTenantPrueba, login, PASSWORD, type TenantPrueba } from './ayudas.js';
+import { appPrueba, auth, cfg, crearTenantPrueba, login, PASSWORD, type TenantPrueba, poolTenant } from './ayudas.js';
 
 describe('auth: login, refresh, revocación', () => {
   let t: TenantPrueba;
@@ -21,7 +20,7 @@ describe('auth: login, refresh, revocación', () => {
     app.inject({ method: 'POST', url: '/auth/refresh', payload: { tenant: t.slug, refresh_token: refresh } });
 
   it('guarda la contraseña con argon2id', async () => {
-    const pool = poolAdmin(cfg(), nombreBdTenant(t.slug), 1);
+    const pool = poolTenant(t.slug);
     const r = await pool.query<{ password_hash: string }>("SELECT password_hash FROM usuarios WHERE usuario = 'jefe'");
     await pool.end();
     expect(r.rows[0]!.password_hash.startsWith('$argon2id$')).toBe(true);
@@ -82,7 +81,7 @@ describe('auth: login, refresh, revocación', () => {
 
   it('el refresh token se guarda solo como hash', async () => {
     const s = await login(app, t.slug);
-    const pool = poolAdmin(cfg(), nombreBdTenant(t.slug), 1);
+    const pool = poolTenant(t.slug);
     const r = await pool.query('SELECT 1 FROM refresh_tokens WHERE token_hash = $1', [s.refresh]);
     await pool.end();
     expect(r.rowCount).toBe(0);

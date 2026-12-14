@@ -1,0 +1,13 @@
+# Segundo cliente de prueba en el mismo servidor (aislamiento entre clientes).
+slug: demo2
+app_name: Cobro Demo 2
+package_id: com.cobro.demo2
+server_url: https://localhost
+logo: assets/demo/logo.png
+icon: assets/demo/icon.png
+moneda:
+  codigo: COP
+  decimales: 0
+theme_overrides: {}
+modules:
+  - clientes_mock

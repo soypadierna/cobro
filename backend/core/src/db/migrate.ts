@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
+import type { ModuloCatalogo } from '../modules/tipos.js';
 
 /** Una carpeta de migraciones SQL versionadas de un módulo (o del core). */
 export interface FuenteMigraciones {
@@ -10,22 +11,26 @@ export interface FuenteMigraciones {
   dir: string;
 }
 
-/** Raíz de /backend, tanto desde el código fuente como desde dist/. */
-export function raizBackend(): string {
+/**
+ * Raíz del repo (la carpeta que contiene backend/core/migrations), tanto desde el código
+ * fuente como desde dist/. En la imagen de la API es /repo.
+ */
+export function raizRepo(): string {
   let dir = dirname(fileURLToPath(import.meta.url));
-  for (let i = 0; i < 8; i++) {
-    if (existsSync(join(dir, 'core', 'migrations'))) return dir;
+  for (let i = 0; i < 10; i++) {
+    if (existsSync(join(dir, 'backend', 'core', 'migrations'))) return dir;
     dir = resolve(dir, '..');
   }
-  throw new Error('No se encontró la raíz del backend (core/migrations)');
+  throw new Error('No se encontró la raíz del repo (backend/core/migrations)');
 }
 
 export function migracionesCore(tipo: 'control' | 'tenant'): FuenteMigraciones {
-  return { modulo: 'core', dir: join(raizBackend(), 'core', 'migrations', tipo) };
+  return { modulo: 'core', dir: join(raizRepo(), 'backend', 'core', 'migrations', tipo) };
 }
 
-export function migracionesModulo(moduloId: string): FuenteMigraciones {
-  return { modulo: moduloId, dir: join(raizBackend(), 'modules', moduloId, 'migrations') };
+/** Migraciones del backend de un módulo: <rutaBackend>/migrations (ruta relativa a la raíz del repo). */
+export function migracionesModulo(m: Pick<ModuloCatalogo, 'id' | 'rutaBackend'>): FuenteMigraciones {
+  return { modulo: m.id, dir: join(raizRepo(), m.rutaBackend ?? join('backend', 'modules', m.id), 'migrations') };
 }
 
 /**

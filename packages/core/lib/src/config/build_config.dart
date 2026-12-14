@@ -9,6 +9,7 @@ class BuildConfig {
     required this.tenantSlug,
     required this.appName,
     required this.logoAsset,
+    required this.moneda,
     this.themeOverrides = const {},
   });
 
@@ -16,6 +17,9 @@ class BuildConfig {
   final String tenantSlug;
   final String appName;
   final String logoAsset;
+
+  /// Moneda del cliente. Los montos viajan y se guardan como enteros en su unidad mínima.
+  final Moneda moneda;
 
   /// Colores del tema por cliente, ej. {'primario': '#0B5FFF'}.
   final Map<String, String> themeOverrides;
@@ -27,4 +31,19 @@ class BuildConfig {
       queryParameters: query,
     );
   }
+}
+
+/// Moneda del cliente: código ISO 4217 y decimales de su unidad mínima (COP 0, CRC 2...).
+@immutable
+class Moneda {
+  const Moneda({required this.codigo, required this.decimales});
+
+  final String codigo;
+  final int decimales;
+
+  @override
+  bool operator ==(Object other) => other is Moneda && other.codigo == codigo && other.decimales == decimales;
+
+  @override
+  int get hashCode => Object.hash(codigo, decimales);
 }

@@ -18,7 +18,10 @@ List<Modulo> resolverModulos(String raiz, ConfigCliente c) {
       continue;
     }
     try {
-      modulos.add(Modulo.leer(paquete, dir));
+      final m = Modulo.leer(paquete, dir);
+      final candidatos = [p.join(dir, 'backend'), p.join(raiz, 'backend', 'modules', m.id)];
+      final back = candidatos.where((d) => File(p.join(d, 'index.ts')).existsSync()).firstOrNull;
+      modulos.add(m.conBackend(back == null ? null : p.posix.joinAll(p.split(p.relative(back, from: raiz)))));
     } on ErrorBuild catch (e) {
       problemas.addAll(e.problemas);
     }
@@ -62,6 +65,11 @@ void validarModulos(ConfigCliente c, List<Modulo> modulos) {
       if (!permiso.startsWith('${m.id}.')) {
         problemas.add('El permiso "$permiso" del módulo "${m.paquete}" debe empezar con "${m.id}."');
       }
+    }
+  }
+  for (final id in c.configModulos.keys) {
+    if (!porId.containsKey(id)) {
+      problemas.add('${c.archivo} trae modulos.$id.config, pero ningún módulo aprobado tiene el id "$id"');
     }
   }
   final ciclo = _buscarCiclo(porId);

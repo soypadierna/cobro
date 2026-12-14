@@ -3,6 +3,13 @@
   "compilerOptions": {
     "noEmit": true
   },
-  "include": ["core/**/*.ts", "modules/**/*.ts"],
-  "exclude": ["node_modules", "dist"]
+  "include": [
+    "core/**/*.ts",
+    "modules/**/*.ts",
+    "../modules_mock/*/backend/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist"
+  ]
 }

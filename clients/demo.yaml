@@ -7,6 +7,10 @@ package_id: com.cobro.demo
 server_url: https://localhost
 logo: assets/demo/logo.png
 icon: assets/demo/icon.png
+# Moneda del cliente: código ISO 4217 y decimales de la unidad mínima (los montos son enteros).
+moneda:
+  codigo: COP
+  decimales: 0
 # Opcional: tokens de color del tema (ver packages/core/lib/src/theme/tokens.dart).
 theme_overrides: {}
 # Módulos aprobados (nombre del paquete en modules/ o modules_mock/).

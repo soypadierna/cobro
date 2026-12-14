@@ -2,7 +2,7 @@
 # Backup cifrado (restic) de: roles globales, base de control, bases de clientes y /data.
 # Se ejecuta dentro del contenedor "backup":
 #   docker compose --profile tools run --rm backup /scripts/backup.sh [--prune]
-# Las contraseñas de los roles NO se respaldan: la API las re-deriva al arrancar.
+# Las contraseñas de los roles NO se respaldan: el migrador las re-deriva (infra/scripts/migrar.sh).
 set -euo pipefail
 
 : "${RESTIC_REPOSITORY:?falta RESTIC_REPOSITORY}"

@@ -10,11 +10,14 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.test.json",
-    "start": "node dist/core/src/server.js",
+    "start": "node dist/backend/core/src/server.js",
     "dev": "tsx watch core/src/server.ts",
-    "crear-cliente": "node dist/core/src/cli/crear-cliente.js",
-    "retencion": "node dist/core/src/cli/retencion.js",
-    "test": "vitest run"
+    "crear-cliente": "node dist/backend/core/src/cli/crear-cliente.js",
+    "retencion": "node dist/backend/core/src/cli/retencion.js",
+    "test": "vitest run",
+    "migrar": "node dist/backend/core/src/cli/migrar.js",
+    "actualizar-cliente": "node dist/backend/core/src/cli/actualizar-cliente.js",
+    "cambiar-password": "node dist/backend/core/src/cli/cambiar-password.js"
   },
   "dependencies": {
     "@fastify/multipart": "^10.1.9",
@@ -24,6 +27,7 @@
     "jose": "^6.3.1",
     "pg": "^8.23.1",
     "uuid": "^14.0.3",
+    "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

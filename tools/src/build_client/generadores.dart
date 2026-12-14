@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
@@ -42,7 +41,8 @@ String generarBuildConfigDart(ConfigCliente c) {
     ..writeln('  serverUrl: ${_dartStr(c.serverUrl)},')
     ..writeln('  tenantSlug: ${_dartStr(c.slug)},')
     ..writeln('  appName: ${_dartStr(c.appName)},')
-    ..writeln("  logoAsset: 'assets/branding/logo.png',");
+    ..writeln("  logoAsset: 'assets/branding/logo.png',")
+    ..writeln('  moneda: Moneda(codigo: ${_dartStr(c.moneda.codigo)}, decimales: ${c.moneda.decimales}),');
   if (c.themeOverrides.isEmpty) {
     b.writeln('  themeOverrides: {},');
   } else {
@@ -93,7 +93,7 @@ String generarModulosTs(String raiz, List<ConfigCliente> clientes, Map<String, L
     }
   }
   final ids = catalogo.keys.toList()..sort();
-  bool tieneBackend(String id) => File(p.join(raiz, 'backend', 'modules', id, 'index.ts')).existsSync();
+  bool tieneBackend(String id) => catalogo[id]!.backendDir != null;
 
   final b = StringBuffer()
     ..writeln('// GENERADO por tools/build_client. NO EDITAR A MANO.')
@@ -101,7 +101,7 @@ String generarModulosTs(String raiz, List<ConfigCliente> clientes, Map<String, L
     ..writeln()
     ..writeln("import type { ModuloBackend, ModuloCatalogo } from './src/modules/tipos.js';");
   for (final id in ids.where(tieneBackend)) {
-    b.writeln("import * as m_$id from '../modules/$id/index.js';");
+    b.writeln("import * as m_$id from '../../${catalogo[id]!.backendDir}/index.js';");
   }
   b
     ..writeln()
@@ -116,19 +116,19 @@ String generarModulosTs(String raiz, List<ConfigCliente> clientes, Map<String, L
       ..writeln('    offline: ${m.offline},')
       ..writeln('    dependsOn: [${m.depends.map(_tsStr).join(', ')}],')
       ..writeln('    permisos: [${m.permissions.map(_tsStr).join(', ')}],')
-      ..writeln('    backend: ${tieneBackend(id)},')
-      ..writeln('  },');
+      ..writeln('    backend: ${tieneBackend(id)},');
+    if (m.backendDir != null) b.writeln('    rutaBackend: ${_tsStr(m.backendDir!)},');
+    if (m.defaultRoles.isNotEmpty) {
+      b.writeln('    rolesPorDefecto: {');
+      for (final e in m.defaultRoles.entries) {
+        b.writeln('      ${e.key}: [${e.value.map(_tsStr).join(', ')}],');
+      }
+      b.writeln('    },');
+    }
+    b.writeln('  },');
   }
   b
     ..writeln('];')
-    ..writeln()
-    ..writeln('export const modulosPorTenant: Record<string, string[]> = {');
-  for (final c in [...clientes]..sort((a, z) => a.slug.compareTo(z.slug))) {
-    final mods = porCliente[c.slug]!.map((m) => m.id).toList()..sort();
-    b.writeln('  ${c.slug}: [${mods.map(_tsStr).join(', ')}],');
-  }
-  b
-    ..writeln('};')
     ..writeln()
     ..writeln('export const modulosBackend: Record<string, ModuloBackend> = {');
   for (final id in ids.where(tieneBackend)) {

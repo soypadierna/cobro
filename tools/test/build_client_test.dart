@@ -29,6 +29,7 @@ app_name: Prueba $slug
 server_url: https://pais.test
 logo: logo.png
 icon: logo.png
+moneda: { codigo: COP, decimales: 0 }
 modules: [${modulos.join(', ')}]
 ''';
 
@@ -80,7 +81,6 @@ dependencies:
     expect(pub, contains('  uno_mock:\n    path: ../modules_mock/uno_mock'));
 
     final ts = leer('backend/core/modules.generated.ts');
-    expect(ts, contains('acme: ["dos", "uno"]'));
     expect(ts, contains('permisos: ["uno.ver"]'));
 
     expect(leer('app/android/cobro_build.properties'), contains('applicationId=com.cobro.acme'));
@@ -131,9 +131,25 @@ modules: []
         clienteYaml('otro', ['uno_mock']).replaceFirst('https://pais.test', 'https://otro-pais.test'));
     await construir('acme');
     final ts = leer('backend/core/modules.generated.ts');
-    expect(ts, contains('acme: ["uno"]'));
-    expect(ts, contains('beta: ["dos", "uno"]'));
-    expect(ts, isNot(contains('otro:')));
+    // acme solo aprueba uno_mock, pero beta (mismo servidor) aprueba dos_mock: el catálogo trae ambos.
+    expect(ts, contains('id: "uno"'));
+    expect(ts, contains('id: "dos"'));
+  });
+
+  test('moneda y config por módulo: van al build y se validan', () async {
+    escribir(p.join(raiz.path, 'clients', 'acme.yaml'),
+        '${clienteYaml('acme', ['uno_mock']).replaceFirst('COP, decimales: 0', 'CRC, decimales: 2')}modulos:\n  uno:\n    config: { limite: 3 }\n');
+    await construir('acme');
+    expect(leer('app/lib/build_config.g.dart'), contains("moneda: Moneda(codigo: 'CRC', decimales: 2)"));
+
+    escribir(p.join(raiz.path, 'clients', 'acme.yaml'),
+        clienteYaml('acme', ['uno_mock']).replaceFirst('COP', 'cop'));
+    await expectLater(construir('acme'),
+        throwsA(isA<ErrorBuild>().having((e) => e.toString(), 'm', contains('moneda.codigo'))));
+    escribir(p.join(raiz.path, 'clients', 'acme.yaml'),
+        '${clienteYaml('acme', ['uno_mock'])}modulos:\n  otro:\n    config: {}\n');
+    await expectLater(construir('acme'),
+        throwsA(isA<ErrorBuild>().having((e) => e.toString(), 'm', contains('modulos.otro.config'))));
   });
 
   group('repo real', () {

@@ -1,0 +1,14 @@
+# Lista blanca: solo el backend y el backend de los módulos mock.
+*
+!backend/package.json
+!backend/package-lock.json
+!backend/tsconfig.json
+!backend/core
+!backend/modules
+!modules_mock/*/backend
+!modules_mock/*/module.yaml
+backend/core/test
+**/node_modules
+**/dist
+**/*.test.ts
+**/.env

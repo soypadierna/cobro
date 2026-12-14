@@ -160,3 +160,27 @@ Formato: contexto, decisión y consecuencias. Una ADR aceptada no se edita: se r
 **Decisión.** `docker-compose.dev.yml` expone PostgreSQL **solo** en `127.0.0.1:${PG_DEV_PORT}`. Vitest lee `infra/.env` y cada prueba crea clientes temporales (`p<hex>`) que luego borra. En desarrollo, `COMPOSE_FILE` en `.env` incluye el override.
 
 **Consecuencias.** Para correr las pruebas, el stack debe estar arriba. En producción no se usa el override y PostgreSQL no tiene puerto publicado.
+
+---
+
+## ADR-014 — Rol migrador separado; la API en runtime sin privilegios de superusuario
+
+**Contexto.** En la Fase 0 la API corría las migraciones al arrancar con el superusuario de PostgreSQL (`POSTGRES_USER`), y `crear-cliente` corría dentro del contenedor `api`. Un fallo en la API exponía credenciales capaces de leer o borrar todas las bases del servidor (reemplaza la nota de ADR-003 sobre el migrador).
+
+**Decisión.**
+- **Rol `cobro_migrador`** (`MIGRADOR_USER`/`MIGRADOR_PASSWORD`): `LOGIN CREATEDB CREATEROLE`, **sin** superusuario. Lo crea `infra/postgres/initdb/01-migrador.sh` en un volumen nuevo, o `infra/scripts/bootstrap-migrador.sh` en uno existente. Es dueño de la base de control (que crea él mismo) y de las bases de los clientes. En PostgreSQL 16 recibe `ADMIN` sobre los roles que crea, así que puede re-derivar sus contraseñas.
+- **El superusuario** solo existe dentro del contenedor `postgres` y en el contenedor `backup`. La base que crea la imagen es `postgres`.
+- **Comando aparte:** el servicio `migrador` (perfil `tools`, misma imagen que la API) corre:
+  - `migrar`: migra control y clientes, y re-deriva las contraseñas de los roles.
+  - `crear-cliente <slug>` y `actualizar-cliente <slug>`: leen `clients/<slug>.yaml`, montado en solo lectura.
+  - `cambiar-password <slug> <usuario>`: toma la contraseña nueva de `COBRO_PASSWORD`.
+  - Scripts: `infra/scripts/{migrar,crear-cliente,actualizar-cliente,cambiar-password}.sh`.
+- **La API** recibe en compose una lista explícita de variables (sin `env_file`): ni `POSTGRES_*` ni `MIGRADOR_*`. Su esquema de configuración (`cargarConfig`) no las define. En runtime solo usa `cobro_api_control` (SELECT en `tenants` y `tenant_modules`) y el rol de cada cliente. La retención también usa el rol de cada cliente.
+- **Restore:** recrea las bases a nombre del migrador (`createdb -O`, `pg_restore --role`), re-aplica su contraseña y le da `ADMIN` sobre los roles de la plataforma. Después se corre `migrar`.
+- **Config por cliente:** el yaml del cliente declara `moneda: {codigo, decimales}` y `modulos.<id>.config`. `crear-cliente`/`actualizar-cliente` guardan la moneda en `tenants.moneda_codigo/moneda_decimales` y la config en `tenant_modules.config` (jsonb, validada por `validarConfig` del backend del módulo). La API la entrega en `/me` (`config_modulos`, `moneda`). La moneda también va embebida en `BuildConfig`.
+- **Permisos por defecto:** `module.yaml` puede declarar `default_roles: {rol: [permisos]}`. Un permiso nuevo se asigna a `jefe` y a esos roles. Si después se le quita a un rol, no vuelve a asignarse.
+
+**Consecuencias.**
+- La API arranca aunque haya migraciones pendientes. Se despliega en este orden: `migrar` y luego `docker compose up -d api`.
+- Los volúmenes de la Fase 0 tienen objetos a nombre del superusuario y no se migran solos. En desarrollo se usa un volumen nuevo (`cobro_pgdata_dev`); en producción todavía no había datos.
+- La prueba `backend/core/test/migrador.test.ts` verifica que ningún rol de la API ni el migrador sea superusuario, que la config de la API no cargue esas credenciales y que el rol de control no pueda escribir.

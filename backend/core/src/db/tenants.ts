@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import pg from 'pg';
-import type { Config } from '../config.js';
+import type { ConfigBase, ConfigMigrador } from '../config.js';
 
 export const SLUG_RE = /^[a-z][a-z0-9]{1,30}$/;
 export const ROL_CONTROL = 'cobro_api_control';
@@ -21,16 +21,20 @@ export function nombreBdTenant(slug: string): string {
  * Contraseña del rol de un cliente: HMAC-SHA256(secreto, nombre). No se guarda en ningún lado
  * ni entra en los backups; se re-deriva cuando hace falta (ADR-004).
  */
-export function derivarPassword(cfg: Config, rol: string): string {
+export function derivarPassword(cfg: Pick<ConfigBase, 'TENANT_DB_PASSWORD_SECRET'>, rol: string): string {
   return createHmac('sha256', cfg.TENANT_DB_PASSWORD_SECRET).update(rol).digest('base64url');
 }
 
-export function poolAdmin(cfg: Config, database: string = cfg.POSTGRES_DB, max = 2): pg.Pool {
+/**
+ * Pool del rol migrador (CREATEDB + CREATEROLE, sin superusuario). Solo lo usan los comandos
+ * aparte (migrar, crear-cliente, actualizar-cliente) y las pruebas; nunca la API (ADR-014).
+ */
+export function poolMigrador(cfg: ConfigMigrador, database: string = cfg.CONTROL_DB, max = 2): pg.Pool {
   return new pg.Pool({
     host: cfg.PG_HOST,
     port: cfg.PG_PORT,
-    user: cfg.POSTGRES_USER,
-    password: cfg.POSTGRES_PASSWORD,
+    user: cfg.MIGRADOR_USER,
+    password: cfg.MIGRADOR_PASSWORD,
     database,
     max,
   });
@@ -42,6 +46,9 @@ export interface InfoTenant {
   /** Módulos habilitados con supportsOffline = true. */
   modulosOffline: Set<string>;
   modulos: string[];
+  /** tenant_modules.config de cada módulo habilitado (desde clients/<slug>.yaml). */
+  configModulos: Record<string, Record<string, unknown>>;
+  moneda: { codigo: string; decimales: number };
 }
 
 /**
@@ -54,7 +61,7 @@ export class Tenants {
   private readonly control: pg.Pool;
 
   constructor(
-    private readonly cfg: Config,
+    private readonly cfg: ConfigBase,
     private readonly ttlMs = 30_000,
   ) {
     this.control = new pg.Pool({
@@ -62,7 +69,7 @@ export class Tenants {
       port: cfg.PG_PORT,
       user: ROL_CONTROL,
       password: derivarPassword(cfg, ROL_CONTROL),
-      database: cfg.POSTGRES_DB,
+      database: cfg.CONTROL_DB,
       max: 3,
     });
   }
@@ -71,11 +78,14 @@ export class Tenants {
     if (!SLUG_RE.test(slug)) return null;
     const c = this.cache.get(slug);
     if (c && c.hasta > Date.now()) return c.info;
-    const t = await this.control.query<{ activo: boolean }>('SELECT activo FROM tenants WHERE slug = $1', [slug]);
+    const t = await this.control.query<{ activo: boolean; moneda_codigo: string; moneda_decimales: number }>(
+      'SELECT activo, moneda_codigo, moneda_decimales FROM tenants WHERE slug = $1',
+      [slug],
+    );
     let info: InfoTenant | null = null;
     if (t.rows[0]) {
-      const m = await this.control.query<{ modulo_id: string; offline: boolean }>(
-        'SELECT modulo_id, offline FROM tenant_modules WHERE tenant_slug = $1 AND habilitado ORDER BY modulo_id',
+      const m = await this.control.query<{ modulo_id: string; offline: boolean; config: Record<string, unknown> }>(
+        'SELECT modulo_id, offline, config FROM tenant_modules WHERE tenant_slug = $1 AND habilitado ORDER BY modulo_id',
         [slug],
       );
       info = {
@@ -83,6 +93,8 @@ export class Tenants {
         activo: t.rows[0].activo,
         modulos: m.rows.map((r) => r.modulo_id),
         modulosOffline: new Set(m.rows.filter((r) => r.offline).map((r) => r.modulo_id)),
+        configModulos: Object.fromEntries(m.rows.map((r) => [r.modulo_id, r.config])),
+        moneda: { codigo: t.rows[0].moneda_codigo, decimales: t.rows[0].moneda_decimales },
       };
     }
     this.cache.set(slug, { info, hasta: Date.now() + this.ttlMs });
@@ -108,6 +120,12 @@ export class Tenants {
       this.pools.set(slug, p);
     }
     return p;
+  }
+
+  /** Slugs de todos los clientes (para tareas como la retención). */
+  async slugs(): Promise<string[]> {
+    const r = await this.control.query<{ slug: string }>('SELECT slug FROM tenants ORDER BY slug');
+    return r.rows.map((x) => x.slug);
   }
 
   invalidar(slug?: string): void {

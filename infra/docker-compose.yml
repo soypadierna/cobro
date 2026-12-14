@@ -10,27 +10,47 @@ services:
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?falta POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?falta POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB:-cobro_control}
+      # La base de control la crea el migrador (y es su dueño); la del superusuario es "postgres".
+      POSTGRES_DB: postgres
       POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+      # Solo para el script de inicio que crea el rol migrador (postgres/initdb).
+      MIGRADOR_USER: ${MIGRADOR_USER:?falta MIGRADOR_USER}
+      MIGRADOR_PASSWORD: ${MIGRADOR_PASSWORD:?falta MIGRADOR_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./postgres/initdb:/docker-entrypoint-initdb.d:ro
     networks: [interna]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d postgres"]
       interval: 5s
       timeout: 5s
       retries: 20
 
+  # La API en runtime NO recibe credenciales de superusuario ni del migrador (ADR-014):
+  # solo las variables listadas aquí (sin env_file).
   api:
-    build:
-      context: ../backend
+    build: &build_backend
+      context: ..
+      dockerfile: backend/Dockerfile
     restart: unless-stopped
-    env_file: .env
     environment:
       NODE_ENV: production
+      COBRO_ENTORNO: ${COBRO_ENTORNO:-produccion}
+      COBRO_PAIS: ${COBRO_PAIS:?falta COBRO_PAIS}
       PG_HOST: postgres
       PG_PORT: "5432"
       PORT: "3000"
+      CONTROL_DB: ${CONTROL_DB:-cobro_control}
+      TENANT_DB_PASSWORD_SECRET: ${TENANT_DB_PASSWORD_SECRET:?falta TENANT_DB_PASSWORD_SECRET}
+      JWT_SECRET: ${JWT_SECRET:?falta JWT_SECRET}
+      JWT_ISSUER: ${JWT_ISSUER:-cobro}
+      ACCESS_TOKEN_TTL_SECONDS: ${ACCESS_TOKEN_TTL_SECONDS:-900}
+      REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-30}
+      LOGIN_RATE_MAX: ${LOGIN_RATE_MAX:-5}
+      LOGIN_RATE_WINDOW: ${LOGIN_RATE_WINDOW:-1 minute}
+      DATA_DIR: /data
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-15728640}
+      RETENCION_ANIOS: ${RETENCION_ANIOS:-5}
     volumes:
       - ${COBRO_DATA_HOST:-./data}:/data
     depends_on:
@@ -43,6 +63,29 @@ services:
       timeout: 5s
       start_period: 20s
       retries: 10
+
+  # Migraciones y aprovisionamiento (comando aparte, no corre con "up"):
+  #   infra/scripts/migrar.sh · crear-cliente.sh · actualizar-cliente.sh · cambiar-password.sh
+  migrador:
+    build: *build_backend
+    profiles: ["tools"]
+    environment:
+      NODE_ENV: production
+      COBRO_PAIS: ${COBRO_PAIS:?falta COBRO_PAIS}
+      PG_HOST: postgres
+      PG_PORT: "5432"
+      CONTROL_DB: ${CONTROL_DB:-cobro_control}
+      TENANT_DB_PASSWORD_SECRET: ${TENANT_DB_PASSWORD_SECRET:?falta TENANT_DB_PASSWORD_SECRET}
+      MIGRADOR_USER: ${MIGRADOR_USER:?falta MIGRADOR_USER}
+      MIGRADOR_PASSWORD: ${MIGRADOR_PASSWORD:?falta MIGRADOR_PASSWORD}
+      CLIENTES_DIR: /clients
+    volumes:
+      - ../clients:/clients:ro
+    command: ["node", "dist/backend/core/src/cli/migrar.js"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [interna]
 
   caddy:
     image: caddy:2-alpine

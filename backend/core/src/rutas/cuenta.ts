@@ -37,6 +37,10 @@ export function rutasCuenta(app: FastifyInstance, autenticar: preHandlerHookHand
       dispositivo_id: s.dispositivoId,
       permisos: [...s.permisos].sort(),
       modulos: info?.modulos ?? [],
+      // Config de cada módulo (tenant_modules.config) y moneda del cliente: la app la guarda
+      // cifrada para trabajar offline. No contiene secretos.
+      config_modulos: info?.configModulos ?? {},
+      moneda: info?.moneda ?? null,
     };
   });
 

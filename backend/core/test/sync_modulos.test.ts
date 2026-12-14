@@ -1,11 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { v7 as uuidv7 } from 'uuid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { resolverModulos } from '../src/cli/crear-cliente.js';
-import { nombreBdTenant, poolAdmin } from '../src/db/tenants.js';
+import { Tenants } from '../src/db/tenants.js';
 import type { ModuloCatalogo } from '../src/modules/tipos.js';
 import { listarVencidos } from '../src/retencion/listar.js';
-import { appPrueba, auth, cfg, crearTenantPrueba, login, type TenantPrueba } from './ayudas.js';
+import { appPrueba, auth, cfg, crearTenantPrueba, login, type TenantPrueba, poolTenant } from './ayudas.js';
 import * as notas from './fixtures/modulo_prueba/index.js';
 
 const soloOnline: ModuloCatalogo = { ...notas.catalogo, id: 'online', paquete: 'online', offline: false, permisos: [] };
@@ -36,7 +35,7 @@ describe('módulos de backend, sync y retención', () => {
     expect(crear.statusCode).toBe(201);
     const id = crear.json<{ id: string }>().id;
 
-    const pool = poolAdmin(cfg(), nombreBdTenant(conModulo.slug), 1);
+    const pool = poolTenant(conModulo.slug);
     const a = await pool.query("SELECT 1 FROM auditoria WHERE entidad = 'prueba_notas' AND accion = 'insert' AND entidad_id = $1", [id]);
     await pool.end();
     expect(a.rowCount).toBe(1);
@@ -90,22 +89,18 @@ describe('módulos de backend, sync y retención', () => {
   });
 
   it('la tarea de retención lista (sin borrar) registros con más de 5 años sin interacción', async () => {
-    const pool = poolAdmin(cfg(), nombreBdTenant(conModulo.slug), 1);
+    const pool = poolTenant(conModulo.slug);
     await pool.query(
       "INSERT INTO prueba_notas (texto, creado_por, ultima_interaccion) VALUES ('vieja', $1, now() - interval '6 years')",
       [conModulo.jefeId],
     );
-    const r = await listarVencidos(cfg());
+    const tenants = new Tenants(cfg());
+    const r = await listarVencidos(tenants, 5);
+    await tenants.cerrar();
     expect(r).toContainEqual({ tenant: conModulo.slug, tabla: 'prueba_notas', registros: 1 });
     const sigue = await pool.query("SELECT 1 FROM prueba_notas WHERE texto = 'vieja'");
     await pool.end();
     expect(sigue.rowCount).toBe(1);
   });
 
-  it('crear-cliente valida módulos desconocidos y dependencias', () => {
-    const revision: ModuloCatalogo = { ...notas.catalogo, id: 'revision', dependsOn: ['notas'] };
-    expect(() => resolverModulos('x', ['revision'], [notas.catalogo, revision], {})).toThrow(/depende de: notas/);
-    expect(() => resolverModulos('x', ['nada'], [notas.catalogo], {})).toThrow(/desconocidos/);
-    expect(resolverModulos('x', undefined, [notas.catalogo], { x: ['notas'] }).map((m) => m.id)).toEqual(['notas']);
-  });
 });

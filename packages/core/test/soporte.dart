@@ -9,6 +9,7 @@ const configPrueba = BuildConfig(
   tenantSlug: 'demo',
   appName: 'Cobro Prueba',
   logoAsset: 'assets/branding/logo.png',
+  moneda: Moneda(codigo: 'COP', decimales: 0),
 );
 
 /// Servidor falso: cada ruta "METODO /ruta" responde con una función.

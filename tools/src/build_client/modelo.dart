@@ -18,10 +18,28 @@ class ErrorBuild implements Exception {
 final _slugRe = RegExp(r'^[a-z][a-z0-9]{1,30}$');
 final _packageRe = RegExp(r'^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){2,}$');
 final _colorRe = RegExp(r'^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$');
+final _monedaRe = RegExp(r'^[A-Z]{3}$');
 const _clavesColor = {
   'primario', 'sobrePrimario', 'secundario', 'fondo', 'superficie', 'texto',
   'textoSecundario', 'borde', 'error', 'exito', 'advertencia',
 };
+
+/// Roles del core que pueden recibir permisos por defecto (module.yaml: default_roles).
+const rolesCore = {'jefe', 'supervisor', 'analista', 'cobrador'};
+
+/// Moneda del cliente: código ISO 4217 y decimales de su unidad mínima.
+class MonedaCliente {
+  const MonedaCliente(this.codigo, this.decimales);
+  final String codigo;
+  final int decimales;
+}
+
+/// Convierte un nodo YAML en valores Dart planos (Map/List/escalares), listos para JSON.
+Object? yamlAPlano(Object? v) => switch (v) {
+      final YamlMap m => <String, Object?>{for (final e in m.entries) e.key.toString(): yamlAPlano(e.value)},
+      final YamlList l => <Object?>[for (final e in l) yamlAPlano(e)],
+      _ => v,
+    };
 
 /// `clients/<slug>.yaml`
 class ConfigCliente {
@@ -35,6 +53,8 @@ class ConfigCliente {
     required this.icon,
     required this.themeOverrides,
     required this.modulos,
+    required this.moneda,
+    required this.configModulos,
   });
 
   final String archivo;
@@ -50,6 +70,12 @@ class ConfigCliente {
 
   /// Nombres de paquete de los módulos aprobados (ej. clientes_mock).
   final List<String> modulos;
+
+  final MonedaCliente moneda;
+
+  /// `modulos.<id>.config`, por id de módulo. La valida el backend del módulo en
+  /// crear-cliente / actualizar-cliente; aquí solo se verifica que el módulo esté aprobado.
+  final Map<String, Map<String, Object?>> configModulos;
 
   static ConfigCliente leer(String rutaArchivo, {String? mostrar}) {
     final f = File(rutaArchivo);
@@ -130,6 +156,39 @@ class ConfigCliente {
       }
     }
 
+    var moneda = const MonedaCliente('', 0);
+    final mon = y['moneda'];
+    if (mon is! YamlMap) {
+      problemas.add('$ruta: falta "moneda" (ej. { codigo: COP, decimales: 0 })');
+    } else {
+      final codigo = mon['codigo'];
+      final dec = mon['decimales'];
+      if (codigo is! String || !_monedaRe.hasMatch(codigo)) {
+        problemas.add('$ruta: moneda.codigo debe ser un código ISO 4217 en mayúsculas (ej. COP)');
+      }
+      if (dec is! int || dec < 0 || dec > 4) problemas.add('$ruta: moneda.decimales debe ser un entero de 0 a 4');
+      if (codigo is String && dec is int) moneda = MonedaCliente(codigo, dec);
+    }
+
+    final configModulos = <String, Map<String, Object?>>{};
+    final cm = y['modulos'];
+    if (cm != null) {
+      if (cm is! YamlMap) {
+        problemas.add('$ruta: "modulos" debe ser un mapa por id de módulo');
+      } else {
+        for (final e in cm.entries) {
+          final id = e.key.toString();
+          final v = e.value;
+          final cfg = v is YamlMap ? v['config'] : null;
+          if (v is! YamlMap || (cfg != null && cfg is! YamlMap)) {
+            problemas.add('$ruta: modulos.$id debe ser { config: { ... } }');
+            continue;
+          }
+          configModulos[id] = cfg == null ? <String, Object?>{} : yamlAPlano(cfg)! as Map<String, Object?>;
+        }
+      }
+    }
+
     if (problemas.isNotEmpty) throw ErrorBuild(problemas);
     return ConfigCliente(
       archivo: ruta,
@@ -141,6 +200,8 @@ class ConfigCliente {
       icon: icon,
       themeOverrides: overrides,
       modulos: modulos,
+      moneda: moneda,
+      configModulos: configModulos,
     );
   }
 }
@@ -157,7 +218,9 @@ class Modulo {
     required this.provides,
     required this.requires,
     required this.permissions,
+    required this.defaultRoles,
     required this.offline,
+    this.backendDir,
   });
 
   final String paquete;
@@ -169,7 +232,30 @@ class Modulo {
   final List<String> provides;
   final List<String> requires;
   final List<String> permissions;
+
+  /// Permisos que reciben por defecto otros roles del core, además de jefe.
+  final Map<String, List<String>> defaultRoles;
   final bool offline;
+
+  /// Carpeta del backend del módulo (con index.ts), relativa a la raíz del repo y en formato
+  /// posix; null si el módulo no trae backend. Se busca en `<módulo>/backend` y luego en
+  /// `backend/modules/<id>`.
+  final String? backendDir;
+
+  Modulo conBackend(String? dir) => Modulo(
+        paquete: paquete,
+        dir: this.dir,
+        id: id,
+        version: version,
+        entry: entry,
+        depends: depends,
+        provides: provides,
+        requires: requires,
+        permissions: permissions,
+        defaultRoles: defaultRoles,
+        offline: offline,
+        backendDir: dir,
+      );
 
   static Modulo leer(String paquete, String dir) {
     final ruta = p.join(dir, 'module.yaml');
@@ -195,6 +281,30 @@ class Modulo {
       return [for (final e in v) e.toString()];
     }
 
+    final permissions = lista('permissions');
+    final defaultRoles = <String, List<String>>{};
+    final dr = y['default_roles'];
+    if (dr != null) {
+      if (dr is! YamlMap) {
+        problemas.add('$ruta: "default_roles" debe ser un mapa rol -> [permisos]');
+      } else {
+        for (final e in dr.entries) {
+          final rol = e.key.toString();
+          if (!rolesCore.contains(rol)) problemas.add('$ruta: default_roles.$rol no es un rol del core (${rolesCore.join(', ')})');
+          final ps = e.value;
+          if (ps is! YamlList) {
+            problemas.add('$ruta: default_roles.$rol debe ser una lista');
+            continue;
+          }
+          final asignados = [for (final x in ps) x.toString()];
+          for (final x in asignados.where((x) => !permissions.contains(x))) {
+            problemas.add('$ruta: default_roles.$rol incluye "$x", que no está en permissions');
+          }
+          defaultRoles[rol] = asignados;
+        }
+      }
+    }
+
     final offline = y['offline'];
     if (offline is! bool) problemas.add('$ruta: "offline" debe ser true o false');
     final m = Modulo(
@@ -206,7 +316,8 @@ class Modulo {
       depends: lista('depends'),
       provides: lista('provides'),
       requires: lista('requires'),
-      permissions: lista('permissions'),
+      permissions: permissions,
+      defaultRoles: defaultRoles,
       offline: offline == true,
     );
     if (problemas.isNotEmpty) throw ErrorBuild(problemas);

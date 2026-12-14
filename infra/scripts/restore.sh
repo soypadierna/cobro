@@ -2,14 +2,16 @@
 # Restaura un snapshot de restic (por defecto el último).
 #   docker compose --profile tools run --rm backup /scripts/restore.sh [snapshot] [--solo-db <base>]
 # Reemplaza las bases restauradas (DROP + CREATE) y los archivos de /data.
-# Después del restore, reinicia la API para que re-derive las contraseñas de los roles:
-#   docker compose restart api
+# Después del restore, corre el migrador para re-derivar las contraseñas de los roles:
+#   infra/scripts/migrar.sh
 set -euo pipefail
 
 : "${RESTIC_REPOSITORY:?falta RESTIC_REPOSITORY}"
 : "${RESTIC_PASSWORD:?falta RESTIC_PASSWORD}"
 export PGUSER="${POSTGRES_USER:?falta POSTGRES_USER}"
 export PGPASSWORD="${POSTGRES_PASSWORD:?falta POSTGRES_PASSWORD}"
+MIGRADOR="${MIGRADOR_USER:?falta MIGRADOR_USER}"
+: "${MIGRADOR_PASSWORD:?falta MIGRADOR_PASSWORD}"
 
 SNAPSHOT="latest"
 SOLO_DB=""
@@ -30,6 +32,15 @@ DUMP_DIR="$RESTORE_DIR/tmp/cobro-dump"
 
 echo "[restore] roles globales (los existentes se conservan)"
 psql -d postgres -q -v ON_ERROR_STOP=0 -f "$DUMP_DIR/globals.sql" >/dev/null 2>&1 || true
+# El dump de roles no trae contraseñas: se re-aplica la del migrador (ADR-014).
+psql -d postgres -q -v ON_ERROR_STOP=1 -v u="$MIGRADOR" -v p="$MIGRADOR_PASSWORD" <<'SQL'
+SELECT format('CREATE ROLE %I LOGIN NOSUPERUSER CREATEDB CREATEROLE', :'u')
+ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'u') \gexec
+SELECT format('ALTER ROLE %I LOGIN NOSUPERUSER CREATEDB CREATEROLE PASSWORD %L', :'u', :'p') \gexec
+-- El migrador administra los roles de la plataforma (para re-derivar sus contraseñas).
+SELECT format('GRANT %I TO %I WITH ADMIN OPTION', rolname, :'u') FROM pg_roles
+ WHERE rolname LIKE 'cobro\_t\_%' OR rolname = 'cobro_api_control' \gexec
+SQL
 
 for dump in "$DUMP_DIR"/*.dump; do
   db="$(basename "$dump" .dump)"
@@ -37,11 +48,14 @@ for dump in "$DUMP_DIR"/*.dump; do
   echo "[restore] base $db"
   psql -d postgres -q -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$db' AND pid <> pg_backend_pid()" >/dev/null
   dropdb --if-exists "$db"
-  createdb "$db"
-  pg_restore -d "$db" --no-owner --role="$PGUSER" --exit-on-error "$dump"
+  # Las bases y sus objetos quedan a nombre del migrador, que es quien las migra después.
+  createdb -O "$MIGRADOR" "$db"
+  pg_restore -d "$db" --no-owner --role="$MIGRADOR" --exit-on-error "$dump"
   # Restaurar CONNECT: solo el rol del cliente (mismo nombre que su base) puede conectarse.
   if psql -d postgres -At -c "SELECT 1 FROM pg_roles WHERE rolname = '$db'" | grep -q 1; then
-    psql -d postgres -q -c "REVOKE ALL ON DATABASE \"$db\" FROM PUBLIC; GRANT CONNECT ON DATABASE \"$db\" TO \"$db\";"
+    psql -d postgres -q -c "REVOKE ALL ON DATABASE \"$db\" FROM PUBLIC; GRANT CONNECT, TEMPORARY ON DATABASE \"$db\" TO \"$db\";"
+  else
+    psql -d postgres -q -c "REVOKE ALL ON DATABASE \"$db\" FROM PUBLIC;"
   fi
 done
 
@@ -51,4 +65,4 @@ if [[ -z "$SOLO_DB" && -d "$RESTORE_DIR/data" ]]; then
   cp -a "$RESTORE_DIR/data/." /data/
 fi
 
-echo "[restore] ok. Reinicia la API: docker compose restart api"
+echo "[restore] ok. Re-deriva los roles y la API: infra/scripts/migrar.sh && docker compose restart api"

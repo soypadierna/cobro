@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { derivarPassword, nombreBdTenant, poolAdmin } from '../src/db/tenants.js';
-import { appPrueba, auth, cfg, crearTenantPrueba, login, type TenantPrueba } from './ayudas.js';
+import { derivarPassword, nombreBdTenant } from '../src/db/tenants.js';
+import { appPrueba, auth, cfg, crearTenantPrueba, login, type TenantPrueba, poolTenant } from './ayudas.js';
 
 interface FilaAuditoria {
   id: string;
@@ -28,7 +28,7 @@ describe('auditoría', () => {
   });
 
   async function auditoria(): Promise<FilaAuditoria[]> {
-    const pool = poolAdmin(cfg(), nombreBdTenant(t.slug), 1);
+    const pool = poolTenant(t.slug);
     const r = await pool.query<FilaAuditoria>('SELECT * FROM auditoria ORDER BY id');
     await pool.end();
     return r.rows;
@@ -69,8 +69,8 @@ describe('auditoría', () => {
     expect(texto).not.toContain('$argon2id$');
   });
 
-  it('es append-only incluso para el superusuario y para el rol del cliente', async () => {
-    const admin = poolAdmin(cfg(), nombreBdTenant(t.slug), 1);
+  it('es append-only incluso para el dueño de la base (migrador) y para el rol del cliente', async () => {
+    const admin = poolTenant(t.slug);
     await expect(admin.query('UPDATE auditoria SET accion = accion')).rejects.toThrow(/append-only/);
     await expect(admin.query('DELETE FROM auditoria')).rejects.toThrow(/append-only/);
     await expect(admin.query('TRUNCATE auditoria')).rejects.toThrow(/append-only/);

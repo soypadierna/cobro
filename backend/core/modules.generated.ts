@@ -24,9 +24,5 @@ export const catalogoModulos: ModuloCatalogo[] = [
   },
 ];
 
-export const modulosPorTenant: Record<string, string[]> = {
-  demo: ["clientes", "revision"],
-};
-
 export const modulosBackend: Record<string, ModuloBackend> = {
 };

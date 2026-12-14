@@ -12,13 +12,22 @@ export interface ModuloCatalogo {
   offline: boolean;
   dependsOn: string[];
   permisos: string[];
-  /** true si existe backend/modules/<id>/index.ts */
+  /** true si el módulo trae backend (index.ts con registerModule). */
   backend: boolean;
+  /** Carpeta del backend del módulo, relativa a la raíz del repo (p. ej. backend/modules/solicitud). */
+  rutaBackend?: string;
+  /** Permisos que reciben por defecto otros roles además de jefe (module.yaml: default_roles). */
+  rolesPorDefecto?: Record<string, string[]>;
 }
 
 /** Lo que exporta backend/modules/<id>/index.ts. */
 export interface ModuloBackend {
   registerModule(app: FastifyInstance, ctx: ModuleContext): void | Promise<void>;
+  /**
+   * Valida modulos.<id>.config del yaml del cliente (crear-cliente / actualizar-cliente).
+   * Devuelve la config normalizada o lanza un Error con un mensaje claro.
+   */
+  validarConfig?(config: unknown): Record<string, unknown>;
 }
 
 /** Acceso a la base del cliente dentro de una petición autenticada. */
