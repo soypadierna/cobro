@@ -20,8 +20,6 @@ dependencies:
   # BEGIN MODULOS (generado por tools/build_client; no editar a mano)
   clientes_mock:
     path: ../modules_mock/clientes_mock
-  revision_mock:
-    path: ../modules_mock/revision_mock
   # END MODULOS
 
 dev_dependencies:

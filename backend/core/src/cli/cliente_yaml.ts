@@ -61,6 +61,11 @@ export function leerCliente(
     const sinDep = m.dependsOn.filter((d) => !ids.includes(d));
     if (sinDep.length) throw new Error(`El módulo "${m.id}" depende de: ${sinDep.join(', ')}`);
   }
+  const provistos = new Set(elegidos.flatMap((m) => m.proveeBackend ?? []));
+  for (const m of elegidos) {
+    const sinProveedor = (m.requiereBackend ?? []).filter((c) => !provistos.has(c));
+    if (sinProveedor.length) throw new Error(`El módulo "${m.id}" requiere contratos de backend sin proveedor: ${sinProveedor.join(', ')}`);
+  }
   const sobran = Object.keys(y.modulos).filter((id) => !ids.includes(id));
   if (sobran.length) throw new Error(`clients/${slug}.yaml trae config de módulos no aprobados: ${sobran.join(', ')}`);
 

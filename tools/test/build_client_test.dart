@@ -5,25 +5,34 @@ import 'package:test/test.dart';
 
 import '../src/build_client/build_client.dart';
 
-/// Raíz real del repo (las pruebas se corren desde ella: dart test tools/test).
-final raizRepo = Directory.current.path;
+/// Raíz real del repo: funciona con `dart test` desde tools/ o desde la raíz (dart test tools/test).
+final raizRepo = p.basename(Directory.current.path) == 'tools' ? Directory.current.parent.path : Directory.current.path;
 
 void escribir(String ruta, String contenido) => File(ruta)
   ..parent.createSync(recursive: true)
   ..writeAsStringSync(contenido);
 
-String moduloYaml(String id, {List<String> depends = const [], List<String> provides = const [], List<String> requires = const []}) => '''
+String moduloYaml(
+  String id, {
+  List<String> depends = const [],
+  List<String> provides = const [],
+  List<String> requires = const [],
+  List<String> providesBackend = const [],
+  List<String> requiresBackend = const [],
+}) =>
+    '''
 id: $id
 version: 0.1.0
 entry: ${id[0].toUpperCase()}${id.substring(1)}Module
 depends: [${depends.join(', ')}]
-provides: [${provides.join(', ')}]
-requires: [${requires.join(', ')}]
+provides: { app: [${provides.join(', ')}], backend: [${providesBackend.join(', ')}] }
+requires: { app: [${requires.join(', ')}], backend: [${requiresBackend.join(', ')}] }
 permissions: [$id.ver]
 offline: false
 ''';
 
-String clienteYaml(String slug, List<String> modulos) => '''
+String clienteYaml(String slug, List<String> modulos) =>
+    '''
 slug: $slug
 app_name: Prueba $slug
 server_url: https://pais.test
@@ -40,8 +49,10 @@ void main() {
     raiz = Directory.systemTemp.createTempSync('cobro_build_');
     final r = raiz.path;
     escribir(p.join(r, 'modules_mock', 'uno_mock', 'module.yaml'), moduloYaml('uno', provides: ['UnoContract']));
-    escribir(p.join(r, 'modules_mock', 'dos_mock', 'module.yaml'),
-        moduloYaml('dos', depends: ['uno'], provides: ['DosContract'], requires: ['UnoContract']));
+    escribir(
+      p.join(r, 'modules_mock', 'dos_mock', 'module.yaml'),
+      moduloYaml('dos', depends: ['uno'], provides: ['DosContract'], requires: ['UnoContract']),
+    );
     escribir(p.join(r, 'app', 'pubspec.yaml'), '''
 name: app
 dependencies:
@@ -93,8 +104,13 @@ dependencies:
     escribir(p.join(raiz.path, 'clients', 'acme.yaml'), clienteYaml('acme', ['dos_mock']));
     await expectLater(
       construir('acme'),
-      throwsA(isA<ErrorBuild>().having((e) => e.toString(), 'mensaje',
-          allOf(contains('"dos_mock" (id: dos) depende de "uno"'), contains('requiere UnoContract')))),
+      throwsA(
+        isA<ErrorBuild>().having(
+          (e) => e.toString(),
+          'mensaje',
+          allOf(contains('"dos_mock" (id: dos) depende de "uno"'), contains('requiere UnoContract')),
+        ),
+      ),
     );
     expect(File(p.join(raiz.path, 'app', 'lib', 'modules.g.dart')).existsSync(), isFalse);
     expect(leer('app/pubspec.yaml'), contains('viejo'));
@@ -102,8 +118,10 @@ dependencies:
 
   test('falla si un módulo aprobado no existe en disco', () async {
     escribir(p.join(raiz.path, 'clients', 'acme.yaml'), clienteYaml('acme', ['fantasma']));
-    await expectLater(construir('acme'),
-        throwsA(isA<ErrorBuild>().having((e) => e.toString(), 'm', contains('"fantasma", pero no existe'))));
+    await expectLater(
+      construir('acme'),
+      throwsA(isA<ErrorBuild>().having((e) => e.toString(), 'm', contains('"fantasma", pero no existe'))),
+    );
   });
 
   test('valida slug, server_url y theme_overrides', () async {
@@ -119,16 +137,23 @@ modules: []
 ''');
     await expectLater(
       construir('acme'),
-      throwsA(isA<ErrorBuild>().having((e) => e.toString(), 'mensaje',
-          allOf(contains('https://'), contains('rosado'), contains('#RRGGBB')))),
+      throwsA(
+        isA<ErrorBuild>().having(
+          (e) => e.toString(),
+          'mensaje',
+          allOf(contains('https://'), contains('rosado'), contains('#RRGGBB')),
+        ),
+      ),
     );
   });
 
   test('el backend recibe la unión de los clientes del mismo servidor', () async {
     escribir(p.join(raiz.path, 'clients', 'acme.yaml'), clienteYaml('acme', ['uno_mock']));
     escribir(p.join(raiz.path, 'clients', 'beta.yaml'), clienteYaml('beta', ['uno_mock', 'dos_mock']));
-    escribir(p.join(raiz.path, 'clients', 'otro.yaml'),
-        clienteYaml('otro', ['uno_mock']).replaceFirst('https://pais.test', 'https://otro-pais.test'));
+    escribir(
+      p.join(raiz.path, 'clients', 'otro.yaml'),
+      clienteYaml('otro', ['uno_mock']).replaceFirst('https://pais.test', 'https://otro-pais.test'),
+    );
     await construir('acme');
     final ts = leer('backend/core/modules.generated.ts');
     // acme solo aprueba uno_mock, pero beta (mismo servidor) aprueba dos_mock: el catálogo trae ambos.
@@ -137,35 +162,89 @@ modules: []
   });
 
   test('moneda y config por módulo: van al build y se validan', () async {
-    escribir(p.join(raiz.path, 'clients', 'acme.yaml'),
-        '${clienteYaml('acme', ['uno_mock']).replaceFirst('COP, decimales: 0', 'CRC, decimales: 2')}modulos:\n  uno:\n    config: { limite: 3 }\n');
+    escribir(
+      p.join(raiz.path, 'clients', 'acme.yaml'),
+      '${clienteYaml('acme', ['uno_mock']).replaceFirst('COP, decimales: 0', 'CRC, decimales: 2')}modulos:\n  uno:\n    config: { limite: 3 }\n',
+    );
     await construir('acme');
     expect(leer('app/lib/build_config.g.dart'), contains("moneda: Moneda(codigo: 'CRC', decimales: 2)"));
 
-    escribir(p.join(raiz.path, 'clients', 'acme.yaml'),
-        clienteYaml('acme', ['uno_mock']).replaceFirst('COP', 'cop'));
-    await expectLater(construir('acme'),
-        throwsA(isA<ErrorBuild>().having((e) => e.toString(), 'm', contains('moneda.codigo'))));
-    escribir(p.join(raiz.path, 'clients', 'acme.yaml'),
-        '${clienteYaml('acme', ['uno_mock'])}modulos:\n  otro:\n    config: {}\n');
-    await expectLater(construir('acme'),
-        throwsA(isA<ErrorBuild>().having((e) => e.toString(), 'm', contains('modulos.otro.config'))));
+    escribir(p.join(raiz.path, 'clients', 'acme.yaml'), clienteYaml('acme', ['uno_mock']).replaceFirst('COP', 'cop'));
+    await expectLater(
+      construir('acme'),
+      throwsA(isA<ErrorBuild>().having((e) => e.toString(), 'm', contains('moneda.codigo'))),
+    );
+    escribir(
+      p.join(raiz.path, 'clients', 'acme.yaml'),
+      '${clienteYaml('acme', ['uno_mock'])}modulos:\n  otro:\n    config: {}\n',
+    );
+    await expectLater(
+      construir('acme'),
+      throwsA(isA<ErrorBuild>().having((e) => e.toString(), 'm', contains('modulos.otro.config'))),
+    );
+  });
+
+  test('valida los contratos de backend igual que los de app', () async {
+    escribir(
+      p.join(raiz.path, 'modules_mock', 'tres_mock', 'module.yaml'),
+      moduloYaml('tres', requiresBackend: ['UnoBackendContract']),
+    );
+    escribir(p.join(raiz.path, 'modules_mock', 'tres_mock', 'backend', 'index.ts'), 'export {};\n');
+    escribir(
+      p.join(raiz.path, 'modules_mock', 'cuatro_mock', 'module.yaml'),
+      moduloYaml('cuatro', providesBackend: ['CuatroBackendContract']),
+    );
+    escribir(p.join(raiz.path, 'clients', 'acme.yaml'), clienteYaml('acme', ['tres_mock', 'cuatro_mock']));
+    await expectLater(
+      construir('acme'),
+      throwsA(
+        isA<ErrorBuild>().having(
+          (e) => e.toString(),
+          'm',
+          allOf(
+            contains('requiere UnoBackendContract (backend)'),
+            contains('"cuatro_mock" declara contratos de backend pero no tiene backend'),
+          ),
+        ),
+      ),
+    );
+
+    // Con proveedor, el catálogo del backend importa el backend del módulo.
+    escribir(
+      p.join(raiz.path, 'modules_mock', 'cuatro_mock', 'module.yaml'),
+      moduloYaml('cuatro', providesBackend: ['UnoBackendContract']),
+    );
+    escribir(p.join(raiz.path, 'modules_mock', 'cuatro_mock', 'backend', 'index.ts'), 'export {};\n');
+    await construir('acme');
+    final ts = leer('backend/core/modules.generated.ts');
+    expect(ts, contains("import * as m_cuatro from '../../modules_mock/cuatro_mock/backend/index.js';"));
+    expect(ts, contains('requiereBackend: ["UnoBackendContract"]'));
   });
 
   group('repo real', () {
-    test('demo.yaml sin clientes_mock falla: revision_mock depende de clientes', () async {
+    test('demo.yaml con revision_mock y sin clientes_mock falla con mensajes claros', () async {
       final tmp = Directory.systemTemp.createTempSync('cobro_demo_');
       addTearDown(() => tmp.deleteSync(recursive: true));
       final original = File(p.join(raizRepo, 'clients', 'demo.yaml')).readAsStringSync();
       final sinClientes = original
-          .replaceAll(RegExp(r'^\s*- clientes_mock\s*$', multiLine: true), '')
+          .replaceAll(RegExp(r'^\s*- clientes_mock\s*$', multiLine: true), '  - revision_mock')
           .replaceAll('logo: assets/', 'logo: ${p.join(raizRepo, 'clients', 'assets').replaceAll(r'\', '/')}/')
           .replaceAll('icon: assets/', 'icon: ${p.join(raizRepo, 'clients', 'assets').replaceAll(r'\', '/')}/');
       final yaml = File(p.join(tmp.path, 'demo.yaml'))..writeAsStringSync(sinClientes);
       await expectLater(
         construirCliente(raiz: raizRepo, rutaYaml: yaml.path, pubGet: false),
-        throwsA(isA<ErrorBuild>().having((e) => e.toString(), 'mensaje',
-            allOf(contains('revision_mock'), contains('depende de "clientes"'), contains('ClientesContract')))),
+        throwsA(
+          isA<ErrorBuild>().having(
+            (e) => e.toString(),
+            'mensaje',
+            allOf(
+              contains('revision_mock'),
+              contains('depende de "clientes"'),
+              contains('ClientesContract'),
+              contains('SolicitudesContract'),
+            ),
+          ),
+        ),
       );
     });
   });

@@ -220,6 +220,8 @@ class Modulo {
     required this.permissions,
     required this.defaultRoles,
     required this.offline,
+    this.providesBackend = const [],
+    this.requiresBackend = const [],
     this.backendDir,
   });
 
@@ -229,8 +231,14 @@ class Modulo {
   final String version;
   final String entry;
   final List<String> depends;
+
+  /// Contratos de app (Dart): `provides.app` / `requires.app`.
   final List<String> provides;
   final List<String> requires;
+
+  /// Contratos de backend (TypeScript): `provides.backend` / `requires.backend` (ADR-015).
+  final List<String> providesBackend;
+  final List<String> requiresBackend;
   final List<String> permissions;
 
   /// Permisos que reciben por defecto otros roles del core, además de jefe.
@@ -254,6 +262,8 @@ class Modulo {
         permissions: permissions,
         defaultRoles: defaultRoles,
         offline: offline,
+        providesBackend: providesBackend,
+        requiresBackend: requiresBackend,
         backendDir: dir,
       );
 
@@ -279,6 +289,25 @@ class Modulo {
         return const [];
       }
       return [for (final e in v) e.toString()];
+    }
+
+    List<String> grupo(String k, String g) {
+      final v = y[k];
+      if (v == null) return const [];
+      if (v is! YamlMap) {
+        problemas.add('$ruta: "$k" debe ser un mapa { app: [...], backend: [...] }');
+        return const [];
+      }
+      for (final extra in v.keys.map((e) => e.toString()).where((e) => e != 'app' && e != 'backend')) {
+        problemas.add('$ruta: "$k" solo admite app y backend (sobra "$extra")');
+      }
+      final l = v[g];
+      if (l == null) return const [];
+      if (l is! YamlList) {
+        problemas.add('$ruta: "$k.$g" debe ser una lista');
+        return const [];
+      }
+      return [for (final e in l) e.toString()];
     }
 
     final permissions = lista('permissions');
@@ -314,8 +343,10 @@ class Modulo {
       version: texto('version'),
       entry: texto('entry'),
       depends: lista('depends'),
-      provides: lista('provides'),
-      requires: lista('requires'),
+      provides: grupo('provides', 'app'),
+      requires: grupo('requires', 'app'),
+      providesBackend: grupo('provides', 'backend'),
+      requiresBackend: grupo('requires', 'backend'),
       permissions: permissions,
       defaultRoles: defaultRoles,
       offline: offline == true,

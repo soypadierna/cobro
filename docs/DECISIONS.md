@@ -184,3 +184,23 @@ Formato: contexto, decisión y consecuencias. Una ADR aceptada no se edita: se r
 - La API arranca aunque haya migraciones pendientes. Se despliega en este orden: `migrar` y luego `docker compose up -d api`.
 - Los volúmenes de la Fase 0 tienen objetos a nombre del superusuario y no se migran solos. En desarrollo se usa un volumen nuevo (`cobro_pgdata_dev`); en producción todavía no había datos.
 - La prueba `backend/core/test/migrador.test.ts` verifica que ningún rol de la API ni el migrador sea superusuario, que la config de la API no cargue esas credenciales y que el rol de control no pueda escribir.
+
+---
+
+## ADR-015 — Contratos de backend; el estado de la solicitud vive en `solicitud`
+
+**Contexto.** En la Fase 0 los contratos solo existían en la app. El módulo `solicitud` necesita evaluar fiadores en el servidor, y `revision` necesita decidir solicitudes. Si `solicitud` consumiera `RevisionContract`, dependería de `revision`, y un cliente sin revisión no podría tener solicitudes.
+
+**Decisión.**
+- **Dos grupos de contratos por módulo:** `app` (Dart, `packages/core`) y `backend` (TypeScript, `backend/core/src/contracts`). Valen las mismas reglas: un módulo nunca importa a otro, los proveedores se registran en el `ModuleContext` y el build tool valida que cada contrato requerido tenga proveedor.
+- **`module.yaml`:** `provides: {app: [...], backend: [...]}` y `requires: {app: [...], backend: [...]}`. Si declara contratos de backend, el módulo debe traer backend.
+- **Registro:** `ctx.proveer(nombre, impl)` y `ctx.contrato(nombre)`, tipados por `ContratosBackend`. La API valida al arrancar que cada contrato requerido tenga proveedor y que cada proveedor declarado lo haya registrado. En runtime, un módulo no puede proveer ni pedir un contrato que no declaró. `crear-cliente`/`actualizar-cliente` también rechazan un yaml sin proveedor.
+- **Transacción explícita:** todos los métodos reciben el `tx` del que llama.
+- **Dueño de los datos:** el estado de la solicitud vive en `solicitud`. `revision` decide a través de `SolicitudesContract`. La decisión le llega al creador por `/sync/pull`.
+- **`RevisionContract` (app)** queda sin consumidores. No se borra; se re-evalúa en la fase de Revisión.
+- **Baterías reutilizables** en vitest (`contracts/testing`), como en la app.
+- **Backends fuera de `backend/`** (mocks): viven en `<módulo>/backend/index.ts` e importan solo `backend/core/src/sdk.ts` (los paquetes de npm no se resuelven desde `modules_mock/`). Un `package.json` mínimo (`"type": "module"`) los marca como ESM.
+
+**Consecuencias.**
+- Mientras no exista `solicitud` (Etapa 3), `revision_mock` no puede habilitarse: su `SolicitudesContract` no tiene proveedor. `clients/demo.yaml` lo saca temporalmente y lo vuelve a traer en la Etapa 3.
+- Quitar `clientes_mock` de un yaml falla con un mensaje claro (`depende de "clientes"`, `requiere ClientesContract`). Quitar `revision_mock` compila y corre.

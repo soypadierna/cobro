@@ -14,10 +14,16 @@ id: <id>
 version: 0.1.0
 entry: <Clase>Module          # clase que implementa AppModule
 depends: []                   # ids de módulos
-provides: []                  # contratos que implementa (ej. SolicitudContract)
-requires: []                  # contratos que consume (ej. ClientesContract)
+provides:                     # contratos que implementa (ADR-015)
+  app: []                     # Dart (ej. ClientesContract)
+  backend: []                 # TypeScript (ej. SolicitudesContract)
+requires:                     # contratos que consume
+  app: []
+  backend: []
 permissions:                  # siempre con el prefijo "<id>."
   - <id>.ver
+default_roles:                # opcional: permisos de otros roles además de jefe
+  analista: [<id>.ver]
 offline: false                # true: participa en /sync
 ```
 

@@ -1,12 +1,16 @@
-# Mock del módulo "clientes": implementa ClientesContract con datos de prueba deterministas.
+# Mock del módulo "clientes": implementa ClientesContract (app) y ClientesBackendContract
+# (backend, en ./backend) con datos de prueba deterministas.
 # El módulo real usará el mismo id, de modo que los que dependen de "clientes" no cambian.
 id: clientes
 version: 0.1.0
 entry: ClientesMockModule
 depends: []
 provides:
-  - ClientesContract
-requires: []
+  app: [ClientesContract]
+  backend: [ClientesBackendContract]
+requires:
+  app: []
+  backend: []
 permissions:
   - clientes.ver
 offline: true

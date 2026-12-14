@@ -41,12 +41,23 @@ void validarModulos(ConfigCliente c, List<Modulo> modulos) {
     }
     porId[m.id] = m;
   }
+  // Dos grupos de contratos (ADR-015): app (Dart) y backend (TypeScript). Mismas reglas.
   final proveedores = <String, Modulo>{};
+  final proveedoresBackend = <String, Modulo>{};
   for (final m in modulos) {
     for (final contrato in m.provides) {
       final otro = proveedores[contrato];
-      if (otro != null) problemas.add('$contrato lo proveen dos módulos: "${otro.paquete}" y "${m.paquete}"');
+      if (otro != null) problemas.add('$contrato (app) lo proveen dos módulos: "${otro.paquete}" y "${m.paquete}"');
       proveedores[contrato] = m;
+    }
+    for (final contrato in m.providesBackend) {
+      final otro = proveedoresBackend[contrato];
+      if (otro != null) problemas.add('$contrato (backend) lo proveen dos módulos: "${otro.paquete}" y "${m.paquete}"');
+      proveedoresBackend[contrato] = m;
+    }
+    if ((m.providesBackend.isNotEmpty || m.requiresBackend.isNotEmpty) && m.backendDir == null) {
+      problemas.add('El módulo "${m.paquete}" declara contratos de backend pero no tiene backend '
+          '(${p.posix.join(p.basename(p.dirname(m.dir)), m.paquete, 'backend', 'index.ts')} o backend/modules/${m.id}/index.ts)');
     }
   }
   for (final m in modulos) {
@@ -58,7 +69,12 @@ void validarModulos(ConfigCliente c, List<Modulo> modulos) {
     }
     for (final contrato in m.requires) {
       if (!proveedores.containsKey(contrato)) {
-        problemas.add('El módulo "${m.paquete}" requiere $contrato y ningún módulo aprobado en ${c.archivo} lo provee.');
+        problemas.add('El módulo "${m.paquete}" requiere $contrato (app) y ningún módulo aprobado en ${c.archivo} lo provee.');
+      }
+    }
+    for (final contrato in m.requiresBackend) {
+      if (!proveedoresBackend.containsKey(contrato)) {
+        problemas.add('El módulo "${m.paquete}" requiere $contrato (backend) y ningún módulo aprobado en ${c.archivo} lo provee.');
       }
     }
     for (final permiso in m.permissions) {

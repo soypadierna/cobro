@@ -12,7 +12,8 @@ import { cfgM, crearTenantPrueba, type TenantPrueba } from './ayudas.js';
 import * as notas from './fixtures/modulo_prueba/index.js';
 
 const otro: ModuloCatalogo = { ...notas.catalogo, id: 'otro', paquete: 'otro_mock', dependsOn: ['notas'], permisos: [] };
-const catalogo = [notas.catalogo, otro];
+const pide: ModuloCatalogo = { ...notas.catalogo, id: 'pide', paquete: 'pide_mock', permisos: [], requiereBackend: ['SolicitudesContract'] };
+const catalogo = [notas.catalogo, otro, pide];
 const backends: Record<string, ModuloBackend> = {
   notas: {
     registerModule: () => undefined,
@@ -118,6 +119,7 @@ describe('leerCliente (clients/<slug>.yaml)', () => {
     const casos: [string, RegExp][] = [
       [`${base}modules: [otro_mock]\n`, /depende de: notas/],
       [`${base}modules: [no_existe]\n`, /no trae: no_existe/],
+      [`${base}modules: [pide_mock]\n`, /"pide" requiere contratos de backend sin proveedor: SolicitudesContract/],
       [`${base}modules: [notas_prueba]\nmodulos:\n  notas:\n    config: { limite: "x" }\n`, /modulos\.notas\.config: limite debe ser un número/],
       [`${base}modules: [notas_prueba]\nmodulos:\n  otro:\n    config: {}\n`, /no aprobados: otro/],
       ['slug: x1\napp_name: X\nmoneda: { codigo: cop, decimales: 0 }\n', /moneda\.codigo/],

@@ -1,0 +1,5 @@
+{
+  "//": "Solo para que TypeScript trate este backend como ESM; las dependencias vienen de backend/ vía sdk.ts.",
+  "private": true,
+  "type": "module"
+}

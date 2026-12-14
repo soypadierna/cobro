@@ -555,13 +555,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.1"
-  revision_mock:
-    dependency: "direct main"
-    description:
-      path: "../modules_mock/revision_mock"
-      relative: true
-    source: path
-    version: "0.1.0"
   riverpod:
     dependency: transitive
     description:

@@ -3,6 +3,7 @@ import type pg from 'pg';
 import type { Config } from '../config.js';
 import type { ManejadorSync } from '../sync/tipos.js';
 import type { RegistroLectura } from '../auditoria/lecturas.js';
+import type { ContratosBackend, NombreContrato } from '../contracts/index.js';
 
 /** Metadatos de un módulo (de su module.yaml), embebidos por el build tool. */
 export interface ModuloCatalogo {
@@ -18,6 +19,9 @@ export interface ModuloCatalogo {
   rutaBackend?: string;
   /** Permisos que reciben por defecto otros roles además de jefe (module.yaml: default_roles). */
   rolesPorDefecto?: Record<string, string[]>;
+  /** Contratos de backend que provee / requiere (module.yaml: provides.backend / requires.backend). */
+  proveeBackend?: string[];
+  requiereBackend?: string[];
 }
 
 /** Lo que exporta backend/modules/<id>/index.ts. */
@@ -47,4 +51,14 @@ export interface ModuleContext {
   auditarLectura(db: pg.ClientBase, registro: RegistroLectura): Promise<void>;
   /** Manejadores propios de sync (si no hay, se usa el almacén genérico). */
   registrarManejadorSync(moduloId: string, manejador: ManejadorSync): void;
+  /**
+   * Registra la implementación de un contrato de backend que este módulo provee
+   * (debe estar en su provides.backend).
+   */
+  proveer<K extends NombreContrato>(nombre: K, impl: ContratosBackend[K]): void;
+  /**
+   * Implementación de un contrato de backend que este módulo requiere (debe estar en su
+   * requires.backend). Se resuelve al usarla, así el orden de registro no importa.
+   */
+  contrato<K extends NombreContrato>(nombre: K): ContratosBackend[K];
 }

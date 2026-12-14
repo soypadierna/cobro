@@ -1,14 +1,17 @@
-# Mock del módulo "revision": implementa RevisionContract y permite simular decisiones.
-# Depende del módulo "clientes" (usa ClientesContract para mostrar la evaluación del solicitante).
+# Mock del módulo "revision": implementa RevisionContract (app) y permite simular decisiones.
+# En el backend (./backend) decide solicitudes a través de SolicitudesContract, que provee el
+# módulo "solicitud": así "solicitud" no depende de "revision" (ADR-015).
 id: revision
 version: 0.1.0
 entry: RevisionMockModule
 depends:
   - clientes
 provides:
-  - RevisionContract
+  app: [RevisionContract]
+  backend: []
 requires:
-  - ClientesContract
+  app: [ClientesContract]
+  backend: [SolicitudesContract]
 permissions:
   - revision.ver
   - revision.decidir

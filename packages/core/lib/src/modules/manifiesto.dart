@@ -15,6 +15,8 @@ class ManifiestoModulo {
     required this.requires,
     required this.permissions,
     required this.offline,
+    this.providesBackend = const [],
+    this.requiresBackend = const [],
   });
 
   final String id;
@@ -23,8 +25,14 @@ class ManifiestoModulo {
   /// Clase que implementa AppModule, exportada por `package:<paquete>/<paquete>.dart`.
   final String entry;
   final List<String> depends;
+
+  /// Contratos de app (Dart) que provee / requiere: `provides.app` / `requires.app`.
   final List<String> provides;
   final List<String> requires;
+
+  /// Contratos de backend (TypeScript): `provides.backend` / `requires.backend`.
+  final List<String> providesBackend;
+  final List<String> requiresBackend;
   final List<String> permissions;
   final bool offline;
 
@@ -46,6 +54,19 @@ class ManifiestoModulo {
       return [for (final e in v) e.toString()];
     }
 
+    /// provides/requires: { app: [...], backend: [...] } (ADR-015).
+    List<String> grupo(String k, String g) {
+      final v = y[k];
+      if (v == null) return const [];
+      if (v is! YamlMap) throw FormatException('$origen: "$k" debe ser un mapa { app: [...], backend: [...] }');
+      final extra = v.keys.map((e) => e.toString()).where((e) => e != 'app' && e != 'backend');
+      if (extra.isNotEmpty) throw FormatException('$origen: "$k" solo admite app y backend (sobra: ${extra.join(', ')})');
+      final l = v[g];
+      if (l == null) return const [];
+      if (l is! YamlList) throw FormatException('$origen: "$k.$g" debe ser una lista');
+      return [for (final e in l) e.toString()];
+    }
+
     final offline = y['offline'];
     if (offline is! bool) throw FormatException('$origen: "offline" debe ser true o false');
     return ManifiestoModulo(
@@ -53,8 +74,10 @@ class ManifiestoModulo {
       version: texto0('version'),
       entry: texto0('entry'),
       depends: lista('depends'),
-      provides: lista('provides'),
-      requires: lista('requires'),
+      provides: grupo('provides', 'app'),
+      requires: grupo('requires', 'app'),
+      providesBackend: grupo('provides', 'backend'),
+      requiresBackend: grupo('requires', 'backend'),
       permissions: lista('permissions'),
       offline: offline,
     );

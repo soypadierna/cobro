@@ -2,6 +2,7 @@
 // Catálogo de módulos de todos los clientes que comparten este servidor (mismo server_url).
 
 import type { ModuloBackend, ModuloCatalogo } from './src/modules/tipos.js';
+import * as m_clientes from '../../modules_mock/clientes_mock/backend/index.js';
 
 export const catalogoModulos: ModuloCatalogo[] = [
   {
@@ -11,18 +12,13 @@ export const catalogoModulos: ModuloCatalogo[] = [
     offline: true,
     dependsOn: [],
     permisos: ["clientes.ver"],
-    backend: false,
-  },
-  {
-    id: "revision",
-    paquete: "revision_mock",
-    version: "0.1.0",
-    offline: false,
-    dependsOn: ["clientes"],
-    permisos: ["revision.ver", "revision.decidir"],
-    backend: false,
+    backend: true,
+    proveeBackend: ["ClientesBackendContract"],
+    requiereBackend: [],
+    rutaBackend: "modules_mock/clientes_mock/backend",
   },
 ];
 
 export const modulosBackend: Record<string, ModuloBackend> = {
+  "clientes": m_clientes,
 };

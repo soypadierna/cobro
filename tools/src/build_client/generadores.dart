@@ -116,7 +116,9 @@ String generarModulosTs(String raiz, List<ConfigCliente> clientes, Map<String, L
       ..writeln('    offline: ${m.offline},')
       ..writeln('    dependsOn: [${m.depends.map(_tsStr).join(', ')}],')
       ..writeln('    permisos: [${m.permissions.map(_tsStr).join(', ')}],')
-      ..writeln('    backend: ${tieneBackend(id)},');
+      ..writeln('    backend: ${tieneBackend(id)},')
+      ..writeln('    proveeBackend: [${m.providesBackend.map(_tsStr).join(', ')}],')
+      ..writeln('    requiereBackend: [${m.requiresBackend.map(_tsStr).join(', ')}],');
     if (m.backendDir != null) b.writeln('    rutaBackend: ${_tsStr(m.backendDir!)},');
     if (m.defaultRoles.isNotEmpty) {
       b.writeln('    rolesPorDefecto: {');

@@ -14,6 +14,6 @@ moneda:
 # Opcional: tokens de color del tema (ver packages/core/lib/src/theme/tokens.dart).
 theme_overrides: {}
 # Módulos aprobados (nombre del paquete en modules/ o modules_mock/).
+# revision_mock vuelve cuando exista el módulo solicitud (provee SolicitudesContract, Etapa 3).
 modules:
   - clientes_mock
-  - revision_mock

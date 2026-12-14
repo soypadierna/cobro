@@ -8,9 +8,10 @@ import { rutasAuth } from './auth/rutas.js';
 import { conTransaccion, crearAutenticador, exigirPermiso } from './auth/sesion.js';
 import { Tokens } from './auth/tokens.js';
 import type { Config } from './config.js';
+import { ContratoNoDisponible, ErrorContrato, type ContratosBackend, type NombreContrato } from './contracts/index.js';
 import { Tenants } from './db/tenants.js';
 import { ErrorApi } from './http/errores.js';
-import type { ModuleContext, ModuloBackend } from './modules/tipos.js';
+import type { ModuleContext, ModuloBackend, ModuloCatalogo } from './modules/tipos.js';
 import { rutasCuenta } from './rutas/cuenta.js';
 import { rutasSync } from './sync/rutas.js';
 import type { ManejadorSync } from './sync/tipos.js';
@@ -19,6 +20,8 @@ export interface OpcionesApp {
   cfg: Config;
   /** Módulos de backend habilitados en este servidor (modules.generated.ts). */
   modulos?: Record<string, ModuloBackend>;
+  /** Metadatos de los módulos (modules.generated.ts): contratos que proveen y requieren. */
+  catalogo?: ModuloCatalogo[];
   proveedores?: AuthProvider[];
   logger?: boolean;
 }
@@ -57,7 +60,7 @@ export async function construirApp(o: OpcionesApp): Promise<App> {
   await app.register(multipart);
 
   app.setErrorHandler((err: FastifyError | ErrorApi, req, reply) => {
-    if (err instanceof ErrorApi) {
+    if (err instanceof ErrorApi || err instanceof ErrorContrato) {
       return reply.code(err.status).send({ codigo: err.codigo, mensaje: err.message });
     }
     const status = err.statusCode ?? 500;
@@ -87,7 +90,23 @@ export async function construirApp(o: OpcionesApp): Promise<App> {
   rutasArchivos(app, autenticar, cfg);
   rutasSync(app, autenticar, tenants, manejadoresSync);
 
-  for (const [id, modulo] of Object.entries(o.modulos ?? {})) {
+  // Contratos de backend (ADR-015): se validan al arrancar, nunca fallan en una petición.
+  const modulos = o.modulos ?? {};
+  const catalogo = new Map((o.catalogo ?? []).map((m) => [m.id, m]));
+  const contratos = new Map<NombreContrato, { modulo: string; impl: unknown }>();
+  const proveedorDe = new Map<string, string>();
+  for (const id of Object.keys(modulos)) {
+    for (const c of catalogo.get(id)?.proveeBackend ?? []) proveedorDe.set(c, id);
+  }
+  const faltan = Object.keys(modulos).flatMap((id) =>
+    (catalogo.get(id)?.requiereBackend ?? []).filter((c) => !proveedorDe.has(c)).map((c) => `"${id}" requiere ${c}`),
+  );
+  if (faltan.length) {
+    throw new Error(`Contratos de backend sin proveedor: ${faltan.join('; ')}. Regenera con tools/build_client.`);
+  }
+
+  for (const [id, modulo] of Object.entries(modulos)) {
+    const meta = catalogo.get(id);
     // El módulo debe estar habilitado para el cliente del token, además del permiso.
     const exigirModulo = async (req: FastifyRequest): Promise<void> => {
       const info = await tenants.info(req.sesion!.tenant);
@@ -99,8 +118,29 @@ export async function construirApp(o: OpcionesApp): Promise<App> {
       conTransaccion,
       auditarLectura,
       registrarManejadorSync: (m, manejador) => manejadoresSync.set(m, manejador),
+      proveer: (nombre, impl) => {
+        if (meta && !(meta.proveeBackend ?? []).includes(nombre)) {
+          throw new Error(`El módulo "${id}" provee ${nombre} sin declararlo en provides.backend`);
+        }
+        contratos.set(nombre, { modulo: id, impl });
+      },
+      contrato: <K extends NombreContrato>(nombre: K): ContratosBackend[K] => {
+        if (meta && !(meta.requiereBackend ?? []).includes(nombre)) {
+          throw new ContratoNoDisponible(nombre, `el módulo "${id}" no lo declara en requires.backend`);
+        }
+        const r = contratos.get(nombre);
+        if (!r) throw new ContratoNoDisponible(nombre, 'ningún módulo lo registró');
+        return r.impl as ContratosBackend[K];
+      },
     };
     await app.register(async (sub) => modulo.registerModule(sub, ctx), { prefix: `/m/${id}` });
+  }
+
+  await app.after();
+  for (const [c, id] of proveedorDe) {
+    if (contratos.get(c as NombreContrato)?.modulo !== id) {
+      throw new Error(`El módulo "${id}" declara que provee ${c} pero no lo registró con ctx.proveer`);
+    }
   }
 
   app.addHook('onClose', async () => tenants.cerrar());
