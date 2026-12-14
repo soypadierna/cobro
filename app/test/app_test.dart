@@ -11,7 +11,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 
-http.Response _json(Object o, [int s = 200]) => http.Response(jsonEncode(o), s, headers: {'content-type': 'application/json'});
+http.Response _json(Object o, [int s = 200]) =>
+    http.Response(jsonEncode(o), s, headers: {'content-type': 'application/json'});
 
 void main() {
   late Directory dir;
@@ -58,14 +59,16 @@ void main() {
   });
 
   Future<void> montar(WidgetTester tester) async {
-    await tester.pumpWidget(ProviderScope(
-      overrides: [
-        buildConfigProvider.overrideWithValue(buildConfig),
-        registroModulosProvider.overrideWithValue(RegistroModulos.crear(modulosHabilitados)),
-        servicioAuthProvider.overrideWithValue(auth),
-      ],
-      child: const CobroApp(),
-    ));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          buildConfigProvider.overrideWithValue(buildConfig),
+          registroModulosProvider.overrideWithValue(RegistroModulos.crear(modulosHabilitados)),
+          servicioAuthProvider.overrideWithValue(auth),
+        ],
+        child: const CobroApp(),
+      ),
+    );
     await tester.runAsync(auth.restaurar);
     await tester.pumpAndSettle();
   }
@@ -102,7 +105,7 @@ void main() {
     final entrada = modulosHabilitados.first.menuEntries().first;
     await tester.tap(find.byKey(Key('menu.${entrada.ruta}')));
     await tester.pumpAndSettle();
-    expect(find.byType(BackButton), findsOneWidget);
+    expect(find.byTooltip(TextosCore.volver), findsOneWidget);
   });
 
   testWidgets('dispositivo revocado vuelve al login y borra la clave local', (tester) async {

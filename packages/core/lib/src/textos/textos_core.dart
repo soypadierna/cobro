@@ -24,6 +24,8 @@ abstract final class TextosCore {
   static const sincronizar = 'Sincronizar';
   static const paginaNoEncontrada = 'Página no encontrada';
   static const volverAlInicio = 'Volver al inicio';
+  static const volver = 'Volver';
+  static const cerrar = 'Cerrar';
   static String bienvenida(String nombre) => 'Hola, $nombre';
   static String rol(String rol) => 'Rol: $rol';
 }

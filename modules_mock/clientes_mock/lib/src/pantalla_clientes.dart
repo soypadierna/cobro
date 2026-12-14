@@ -41,50 +41,59 @@ class _PantallaClientesState extends ConsumerState<PantallaClientes> {
     final t = context.tokens;
     final cliente = _cliente;
     final estado = _estado;
-    return Scaffold(
-      appBar: AppBar(title: const Text(TextosClientes.titulo)),
-      body: ListView(
-        padding: EdgeInsets.all(t.espacios.m),
-        children: [
-          Text(TextosClientes.ayuda, style: t.tipografia.pequena.copyWith(color: t.colores.textoSecundario)),
-          SizedBox(height: t.espacios.m),
-          TextField(
-            key: const Key('clientes.cedula'),
-            controller: _cedula,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: TextosClientes.cedula),
-            onSubmitted: (_) => _buscar(),
-          ),
-          SizedBox(height: t.espacios.m),
-          FilledButton(key: const Key('clientes.buscar'), onPressed: _buscar, child: const Text(TextosClientes.buscar)),
-          SizedBox(height: t.espacios.l),
-          if (_buscado && cliente == null) Text(TextosClientes.noEncontrado, style: t.tipografia.cuerpo),
-          if (cliente != null && estado != null)
-            Card(
-              child: Padding(
-                padding: EdgeInsets.all(t.espacios.m),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(cliente.nombre, style: t.tipografia.subtitulo),
-                    Text('${TextosClientes.cedula}: ${cliente.cedula}', style: t.tipografia.pequena),
-                    SizedBox(height: t.espacios.m),
-                    Text(TextosClientes.evaluacion, style: t.tipografia.etiqueta),
-                    SizedBox(height: t.espacios.xs),
-                    Text(estado.enMora ? TextosClientes.enMora : TextosClientes.alDia,
-                        style: t.tipografia.cuerpo.copyWith(color: estado.enMora ? t.colores.error : t.colores.exito)),
-                    Text(TextosClientes.fiadurias(estado.fiaduriasActivas), style: t.tipografia.cuerpo),
-                    Text(
-                      estado.apto ? TextosClientes.apto : TextosClientes.noApto,
-                      key: const Key('clientes.apto'),
-                      style: t.tipografia.etiqueta.copyWith(color: estado.apto ? t.colores.exito : t.colores.error),
-                    ),
-                  ],
-                ),
+    return CobroScaffoldModal(
+      volver: true,
+      titulo: TextosClientes.titulo,
+      subtitulo: TextosClientes.ayuda,
+      hijos: [
+        CobroCampo(
+          key: const Key('clientes.cedula'),
+          etiqueta: TextosClientes.cedula,
+          controller: _cedula,
+          teclado: TextInputType.number,
+          alEnviar: (_) => _buscar(),
+        ),
+        SizedBox(height: t.espacios.sm),
+        CobroBotonPrincipal(key: const Key('clientes.buscar'), etiqueta: TextosClientes.buscar, alPresionar: _buscar),
+        SizedBox(height: t.espacios.l),
+        if (_buscado && cliente == null) const CobroMensaje(texto: TextosClientes.noEncontrado, tono: CobroTono.neutro),
+        if (cliente != null && estado != null)
+          Card(
+            child: Padding(
+              padding: EdgeInsets.all(t.espacios.l),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(cliente.nombre, style: t.tipografia.titulo.copyWith(color: t.colores.texto)),
+                  SizedBox(height: t.espacios.xs),
+                  Text(
+                    '${TextosClientes.cedula}: ${cliente.cedula}',
+                    style: t.tipografia.secundario.copyWith(color: t.colores.textoSecundario),
+                  ),
+                  SizedBox(height: t.espacios.m),
+                  Text(TextosClientes.evaluacion, style: t.tipografia.subtitulo.copyWith(color: t.colores.texto)),
+                  SizedBox(height: t.espacios.s),
+                  Wrap(
+                    spacing: t.espacios.s,
+                    runSpacing: t.espacios.s,
+                    children: [
+                      CobroEtiquetaEstado(
+                        texto: estado.enMora ? TextosClientes.enMora : TextosClientes.alDia,
+                        tono: estado.enMora ? CobroTono.error : CobroTono.exito,
+                      ),
+                      CobroEtiquetaEstado(texto: TextosClientes.fiadurias(estado.fiaduriasActivas)),
+                      CobroEtiquetaEstado(
+                        key: const Key('clientes.apto'),
+                        texto: estado.apto ? TextosClientes.apto : TextosClientes.noApto,
+                        tono: estado.apto ? CobroTono.exito : CobroTono.error,
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
-        ],
-      ),
+          ),
+      ],
     );
   }
 }

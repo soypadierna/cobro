@@ -16,66 +16,66 @@ class PantallaInicio extends ConsumerWidget {
     final entradas = registro.menuPara(sesion?.permisos ?? const {});
     final motor = ref.watch(motorSyncProvider);
 
+    Future<void> sincronizar() async {
+      String? aviso;
+      try {
+        await motor!.sincronizar();
+      } on ErrorConexion {
+        aviso = TextosCore.sinConexion;
+      } on ErrorApi catch (e) {
+        // Dispositivo revocado: la sesión ya se cerró y la pantalla de login lo explica.
+        if (e.codigo != 'dispositivo_revocado') aviso = TextosCore.errorInesperado;
+      } on Exception {
+        aviso = TextosCore.errorInesperado;
+      }
+      if (aviso != null && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(aviso)));
+      }
+    }
+
     return Scaffold(
-      appBar: AppBar(
-        title: Text(config.appName),
-        actions: [
-          if (motor != null && motor.modulosOffline.isNotEmpty)
-            IconButton(
-              tooltip: TextosCore.sincronizar,
-              icon: const Icon(Icons.sync),
-              onPressed: () async {
-                String? aviso;
-                try {
-                  await motor.sincronizar();
-                } on ErrorConexion {
-                  aviso = TextosCore.sinConexion;
-                } on ErrorApi catch (e) {
-                  // Dispositivo revocado: la sesión ya se cerró y la pantalla de login lo explica.
-                  if (e.codigo != 'dispositivo_revocado') aviso = TextosCore.errorInesperado;
-                } on Exception {
-                  aviso = TextosCore.errorInesperado;
-                }
-                if (aviso != null && context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(aviso)));
-                }
-              },
-            ),
-          IconButton(
-            key: const Key('inicio.salir'),
-            tooltip: TextosCore.cerrarSesion,
-            icon: const Icon(Icons.logout),
-            onPressed: () => ref.read(servicioAuthProvider).cerrarSesion(),
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: EdgeInsets.all(t.espacios.m),
-        children: [
-          if (sesion != null) ...[
-            Text(TextosCore.bienvenida(sesion.nombre), style: t.tipografia.titulo),
-            Text(TextosCore.rol(sesion.rol), style: t.tipografia.pequena.copyWith(color: t.colores.textoSecundario)),
-            SizedBox(height: t.espacios.l),
-          ],
-          Text(TextosCore.menu, style: t.tipografia.subtitulo),
-          SizedBox(height: t.espacios.s),
-          if (entradas.isEmpty)
-            Text(TextosCore.sinModulos, style: t.tipografia.cuerpo)
-          else
-            for (final e in entradas)
-              Padding(
-                padding: EdgeInsets.only(bottom: t.espacios.s),
-                child: Card(
-                  child: ListTile(
-                    key: Key('menu.${e.ruta}'),
-                    leading: Icon(e.icono, size: t.medidas.icono, color: t.colores.primario),
-                    title: Text(e.titulo, style: t.tipografia.etiqueta),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => context.push(e.ruta),
+      body: SafeArea(
+        child: CobroContenido(
+          child: ListView(
+            padding: EdgeInsets.symmetric(vertical: t.espacios.s),
+            children: [
+              Row(
+                children: [
+                  Image.asset(config.logoAsset, height: t.medidas.icono * 1.5, semanticLabel: config.appName),
+                  const Spacer(),
+                  if (motor != null && motor.modulosOffline.isNotEmpty) ...[
+                    CobroBotonIcono(
+                      icono: Icons.sync_rounded,
+                      etiqueta: TextosCore.sincronizar,
+                      alPresionar: sincronizar,
+                    ),
+                    SizedBox(width: t.espacios.s),
+                  ],
+                  CobroBotonIcono(
+                    key: const Key('inicio.salir'),
+                    icono: Icons.logout_rounded,
+                    etiqueta: TextosCore.cerrarSesion,
+                    alPresionar: () => ref.read(servicioAuthProvider).cerrarSesion(),
                   ),
-                ),
+                ],
               ),
-        ],
+              SizedBox(height: t.espacios.l),
+              if (sesion != null)
+                CobroTituloPantalla(TextosCore.bienvenida(sesion.nombre), subtitulo: TextosCore.rol(sesion.rol)),
+              const CobroSeccion(TextosCore.menu),
+              if (entradas.isEmpty)
+                Text(TextosCore.sinModulos, style: t.tipografia.secundario.copyWith(color: t.colores.textoSecundario))
+              else
+                for (final e in entradas)
+                  CobroFilaNavegable(
+                    key: Key('menu.${e.ruta}'),
+                    icono: e.icono,
+                    titulo: e.titulo,
+                    alTocar: () => context.push(e.ruta),
+                  ),
+            ],
+          ),
+        ),
       ),
     );
   }

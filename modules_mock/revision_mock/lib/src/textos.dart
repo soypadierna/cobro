@@ -10,6 +10,7 @@ abstract final class TextosRevision {
   static const aprobar = 'Aprobar';
   static const rechazar = 'Rechazar';
   static const devolver = 'Devolver';
+  static const decidir = 'Decidir';
   static const decisiones = 'Decisiones recibidas';
   static const sinDecisiones = 'Aún no hay decisiones';
   static const solicitanteNoEncontrado = 'Solicitante no encontrado';

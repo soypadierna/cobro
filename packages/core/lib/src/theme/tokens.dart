@@ -1,148 +1,234 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Tokens de color. Los módulos nunca usan colores literales: leen estos.
+/// Tokens de color (ADR-017). Los módulos nunca usan colores literales: leen estos.
+///
+/// No hay bordes ni sombras: las superficies se distinguen solo por el color de fondo.
 @immutable
 class CobroColores {
   const CobroColores({
     required this.primario,
     required this.sobrePrimario,
-    required this.secundario,
     required this.fondo,
     required this.superficie,
     required this.texto,
     required this.textoSecundario,
-    required this.borde,
+    required this.textoTerciario,
     required this.error,
     required this.exito,
     required this.advertencia,
   });
 
+  /// Acción principal, selección y enlaces.
   final Color primario;
+
+  /// Texto e íconos sobre [primario].
   final Color sobrePrimario;
-  final Color secundario;
+
+  /// Fondo de las pantallas.
   final Color fondo;
+
+  /// Tarjetas, campos, filas y zonas agrupadas sobre [fondo].
   final Color superficie;
   final Color texto;
   final Color textoSecundario;
-  final Color borde;
+
+  /// Solo para placeholders y estados deshabilitados (no cumple contraste AA para texto).
+  final Color textoTerciario;
+
+  /// Estados: contraste AA (≥ 4.5:1) sobre [fondo] y [superficie], misma saturación que [primario].
   final Color error;
   final Color exito;
   final Color advertencia;
 
   CobroColores copiarCon(Map<String, Color> c) => CobroColores(
-        primario: c['primario'] ?? primario,
-        sobrePrimario: c['sobrePrimario'] ?? sobrePrimario,
-        secundario: c['secundario'] ?? secundario,
-        fondo: c['fondo'] ?? fondo,
-        superficie: c['superficie'] ?? superficie,
-        texto: c['texto'] ?? texto,
-        textoSecundario: c['textoSecundario'] ?? textoSecundario,
-        borde: c['borde'] ?? borde,
-        error: c['error'] ?? error,
-        exito: c['exito'] ?? exito,
-        advertencia: c['advertencia'] ?? advertencia,
-      );
+    primario: c['primario'] ?? primario,
+    sobrePrimario: c['sobrePrimario'] ?? sobrePrimario,
+    fondo: c['fondo'] ?? fondo,
+    superficie: c['superficie'] ?? superficie,
+    texto: c['texto'] ?? texto,
+    textoSecundario: c['textoSecundario'] ?? textoSecundario,
+    textoTerciario: c['textoTerciario'] ?? textoTerciario,
+    error: c['error'] ?? error,
+    exito: c['exito'] ?? exito,
+    advertencia: c['advertencia'] ?? advertencia,
+  );
 
   static CobroColores lerp(CobroColores a, CobroColores b, double t) => CobroColores(
-        primario: Color.lerp(a.primario, b.primario, t)!,
-        sobrePrimario: Color.lerp(a.sobrePrimario, b.sobrePrimario, t)!,
-        secundario: Color.lerp(a.secundario, b.secundario, t)!,
-        fondo: Color.lerp(a.fondo, b.fondo, t)!,
-        superficie: Color.lerp(a.superficie, b.superficie, t)!,
-        texto: Color.lerp(a.texto, b.texto, t)!,
-        textoSecundario: Color.lerp(a.textoSecundario, b.textoSecundario, t)!,
-        borde: Color.lerp(a.borde, b.borde, t)!,
-        error: Color.lerp(a.error, b.error, t)!,
-        exito: Color.lerp(a.exito, b.exito, t)!,
-        advertencia: Color.lerp(a.advertencia, b.advertencia, t)!,
-      );
+    primario: Color.lerp(a.primario, b.primario, t)!,
+    sobrePrimario: Color.lerp(a.sobrePrimario, b.sobrePrimario, t)!,
+    fondo: Color.lerp(a.fondo, b.fondo, t)!,
+    superficie: Color.lerp(a.superficie, b.superficie, t)!,
+    texto: Color.lerp(a.texto, b.texto, t)!,
+    textoSecundario: Color.lerp(a.textoSecundario, b.textoSecundario, t)!,
+    textoTerciario: Color.lerp(a.textoTerciario, b.textoTerciario, t)!,
+    error: Color.lerp(a.error, b.error, t)!,
+    exito: Color.lerp(a.exito, b.exito, t)!,
+    advertencia: Color.lerp(a.advertencia, b.advertencia, t)!,
+  );
 
+  /// Claves válidas en theme_overrides del yaml del cliente.
   static const Set<String> claves = {
-    'primario', 'sobrePrimario', 'secundario', 'fondo', 'superficie', 'texto',
-    'textoSecundario', 'borde', 'error', 'exito', 'advertencia',
+    'primario',
+    'sobrePrimario',
+    'fondo',
+    'superficie',
+    'texto',
+    'textoSecundario',
+    'textoTerciario',
+    'error',
+    'exito',
+    'advertencia',
   };
 }
 
-/// Escala de espaciado (padding, gaps).
+/// Escala de espaciado: 4 / 8 / 12 / 16 / 24 / 32.
 @immutable
 class CobroEspacios {
-  const CobroEspacios({required this.xs, required this.s, required this.m, required this.l, required this.xl});
+  const CobroEspacios({
+    required this.xs,
+    required this.s,
+    required this.sm,
+    required this.m,
+    required this.l,
+    required this.xl,
+    required this.margenPantalla,
+  });
   final double xs;
   final double s;
+  final double sm;
   final double m;
   final double l;
   final double xl;
 
+  /// Margen lateral de toda pantalla.
+  final double margenPantalla;
+
   static CobroEspacios lerp(CobroEspacios a, CobroEspacios b, double t) => CobroEspacios(
-        xs: _lerp(a.xs, b.xs, t),
-        s: _lerp(a.s, b.s, t),
-        m: _lerp(a.m, b.m, t),
-        l: _lerp(a.l, b.l, t),
-        xl: _lerp(a.xl, b.xl, t),
-      );
+    xs: _lerp(a.xs, b.xs, t),
+    s: _lerp(a.s, b.s, t),
+    sm: _lerp(a.sm, b.sm, t),
+    m: _lerp(a.m, b.m, t),
+    l: _lerp(a.l, b.l, t),
+    xl: _lerp(a.xl, b.xl, t),
+    margenPantalla: _lerp(a.margenPantalla, b.margenPantalla, t),
+  );
 }
 
 /// Radios de borde.
 @immutable
 class CobroRadios {
-  const CobroRadios({required this.s, required this.m, required this.l});
+  const CobroRadios({required this.s, required this.m, required this.tarjeta, required this.botonIcono});
+
+  /// Elementos pequeños (miniaturas).
   final double s;
   final double m;
-  final double l;
+
+  /// Tarjetas, campos, zonas de carga y botón principal.
+  final double tarjeta;
+
+  /// Botón de ícono grande (forma squircle).
+  final double botonIcono;
 
   BorderRadius get bordeS => BorderRadius.circular(s);
   BorderRadius get bordeM => BorderRadius.circular(m);
-  BorderRadius get bordeL => BorderRadius.circular(l);
+  BorderRadius get bordeTarjeta => BorderRadius.circular(tarjeta);
 
-  static CobroRadios lerp(CobroRadios a, CobroRadios b, double t) =>
-      CobroRadios(s: _lerp(a.s, b.s, t), m: _lerp(a.m, b.m, t), l: _lerp(a.l, b.l, t));
+  /// Chips y segmentados: píldora.
+  BorderRadius get pildora => const BorderRadius.all(Radius.circular(999));
+
+  static CobroRadios lerp(CobroRadios a, CobroRadios b, double t) => CobroRadios(
+    s: _lerp(a.s, b.s, t),
+    m: _lerp(a.m, b.m, t),
+    tarjeta: _lerp(a.tarjeta, b.tarjeta, t),
+    botonIcono: _lerp(a.botonIcono, b.botonIcono, t),
+  );
 }
 
-/// Tipografía: los módulos usan estos estilos, nunca tamaños literales.
+/// Tipografía (Figtree): los módulos usan estos estilos, nunca tamaños literales.
 @immutable
 class CobroTipografia {
   const CobroTipografia({
+    required this.tituloPantalla,
     required this.titulo,
     required this.subtitulo,
     required this.cuerpo,
+    required this.secundario,
     required this.etiqueta,
     required this.pequena,
   });
+
+  /// Título de pantalla: 32, negrita, tracking −0.5.
+  final TextStyle tituloPantalla;
+
+  /// Título de sección.
   final TextStyle titulo;
   final TextStyle subtitulo;
+
+  /// Cuerpo: 17.
   final TextStyle cuerpo;
+
+  /// Texto secundario: 15.
+  final TextStyle secundario;
+
+  /// Botones y chips.
   final TextStyle etiqueta;
   final TextStyle pequena;
 
   static CobroTipografia lerp(CobroTipografia a, CobroTipografia b, double t) => CobroTipografia(
-        titulo: TextStyle.lerp(a.titulo, b.titulo, t)!,
-        subtitulo: TextStyle.lerp(a.subtitulo, b.subtitulo, t)!,
-        cuerpo: TextStyle.lerp(a.cuerpo, b.cuerpo, t)!,
-        etiqueta: TextStyle.lerp(a.etiqueta, b.etiqueta, t)!,
-        pequena: TextStyle.lerp(a.pequena, b.pequena, t)!,
-      );
+    tituloPantalla: TextStyle.lerp(a.tituloPantalla, b.tituloPantalla, t)!,
+    titulo: TextStyle.lerp(a.titulo, b.titulo, t)!,
+    subtitulo: TextStyle.lerp(a.subtitulo, b.subtitulo, t)!,
+    cuerpo: TextStyle.lerp(a.cuerpo, b.cuerpo, t)!,
+    secundario: TextStyle.lerp(a.secundario, b.secundario, t)!,
+    etiqueta: TextStyle.lerp(a.etiqueta, b.etiqueta, t)!,
+    pequena: TextStyle.lerp(a.pequena, b.pequena, t)!,
+  );
 }
 
-/// Medidas de componentes (íconos, anchos máximos, alturas).
+/// Medidas de componentes (íconos, alturas, anchos máximos).
 @immutable
 class CobroMedidas {
   const CobroMedidas({
     required this.icono,
     required this.iconoGrande,
+    required this.botonIcono,
     required this.anchoFormulario,
     required this.alturaBoton,
+    required this.alturaCampo,
+    required this.alturaFila,
+    required this.miniatura,
   });
   final double icono;
   final double iconoGrande;
+
+  /// Lado del botón de ícono grande (squircle).
+  final double botonIcono;
+
+  /// Ancho máximo del contenido en pantallas anchas (Windows).
   final double anchoFormulario;
+
+  /// Botón principal: 64.
   final double alturaBoton;
 
+  /// Campos de texto: 64.
+  final double alturaCampo;
+
+  /// Filas navegables y de opción: 56.
+  final double alturaFila;
+
+  /// Miniatura de documento en listas.
+  final double miniatura;
+
   static CobroMedidas lerp(CobroMedidas a, CobroMedidas b, double t) => CobroMedidas(
-        icono: _lerp(a.icono, b.icono, t),
-        iconoGrande: _lerp(a.iconoGrande, b.iconoGrande, t),
-        anchoFormulario: _lerp(a.anchoFormulario, b.anchoFormulario, t),
-        alturaBoton: _lerp(a.alturaBoton, b.alturaBoton, t),
-      );
+    icono: _lerp(a.icono, b.icono, t),
+    iconoGrande: _lerp(a.iconoGrande, b.iconoGrande, t),
+    botonIcono: _lerp(a.botonIcono, b.botonIcono, t),
+    anchoFormulario: _lerp(a.anchoFormulario, b.anchoFormulario, t),
+    alturaBoton: _lerp(a.alturaBoton, b.alturaBoton, t),
+    alturaCampo: _lerp(a.alturaCampo, b.alturaCampo, t),
+    alturaFila: _lerp(a.alturaFila, b.alturaFila, t),
+    miniatura: _lerp(a.miniatura, b.miniatura, t),
+  );
 }
 
 double _lerp(double a, double b, double t) => a + (b - a) * t;
@@ -171,14 +257,13 @@ class CobroTokens extends ThemeExtension<CobroTokens> {
     CobroRadios? radios,
     CobroTipografia? tipografia,
     CobroMedidas? medidas,
-  }) =>
-      CobroTokens(
-        colores: colores ?? this.colores,
-        espacios: espacios ?? this.espacios,
-        radios: radios ?? this.radios,
-        tipografia: tipografia ?? this.tipografia,
-        medidas: medidas ?? this.medidas,
-      );
+  }) => CobroTokens(
+    colores: colores ?? this.colores,
+    espacios: espacios ?? this.espacios,
+    radios: radios ?? this.radios,
+    tipografia: tipografia ?? this.tipografia,
+    medidas: medidas ?? this.medidas,
+  );
 
   @override
   CobroTokens lerp(covariant CobroTokens? other, double t) {

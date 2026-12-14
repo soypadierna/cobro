@@ -35,7 +35,7 @@ docs/                   este documento, CONTRACTS.md, DECISIONS.md, modules/_TEM
 1. **Un módulo nunca importa a otro módulo.** Solo importa `cobro_core` y se comunica por contratos (`docs/CONTRACTS.md`).
 2. **Un módulo se puede borrar** (su carpeta y su línea en `clients/<slug>.yaml`). Tras regenerar, la app compila y corre. Si otro módulo dependía de él, el build tool falla con un mensaje claro. En runtime, `RegistroModulos` muestra una pantalla de error y nunca crashea.
 3. **Cero secretos en el código.** Todo va en `infra/.env` (plantilla: `infra/.env.example`).
-4. **Cero colores, tamaños o tipografías literales en los módulos.** Todo sale de `context.tokens` (`CobroTokens`: colores, espacios, radios, tipografía, medidas). El tema neutro de placeholder vive en `packages/core/lib/src/theme/`. El estilo final se aplicará cambiando solo esa carpeta.
+4. **Cero colores, tamaños o tipografías literales en los módulos.** Todo sale de `context.tokens` (`CobroTokens`: colores, espacios, radios, tipografía, medidas) y de los componentes compartidos del core (`CobroScaffoldModal`, `CobroSegmentado`, `CobroZonaCarga`, `CobroCampo`, `CobroFilaNavegable`, `CobroFilaOpcion`, `CobroBotonPrincipal`, entre otros). El sistema visual (ADR-017) vive solo en `packages/core/lib/src/theme/`; la fuente Figtree va empaquetada en `packages/core/assets/fonts`. `tools/test/estilo_test.dart` falla si la app o un módulo usa un color o tamaño literal.
 5. **Textos de la UI en español y centralizados:** `TextosCore` y una clase `Textos<Modulo>` por módulo.
 6. **Nada sensible en logs, URLs ni query strings:**
    - La API registra solo método, ruta sin query y status.

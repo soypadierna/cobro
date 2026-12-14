@@ -7,8 +7,8 @@ class PantallaCargando extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => const Scaffold(
-        body: Center(child: CircularProgressIndicator(semanticsLabel: TextosCore.cargando)),
-      );
+    body: Center(child: CircularProgressIndicator(semanticsLabel: TextosCore.cargando)),
+  );
 }
 
 class PantallaNoEncontrada extends StatelessWidget {
@@ -22,7 +22,7 @@ class PantallaNoEncontrada extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(TextosCore.paginaNoEncontrada, style: t.tipografia.subtitulo),
+            Text(TextosCore.paginaNoEncontrada, style: t.tipografia.titulo.copyWith(color: t.colores.texto)),
             SizedBox(height: t.espacios.m),
             TextButton(onPressed: () => context.go('/'), child: const Text(TextosCore.volverAlInicio)),
           ],

@@ -204,3 +204,34 @@ Formato: contexto, decisión y consecuencias. Una ADR aceptada no se edita: se r
 **Consecuencias.**
 - Mientras no exista `solicitud` (Etapa 3), `revision_mock` no puede habilitarse: su `SolicitudesContract` no tiene proveedor. `clients/demo.yaml` lo saca temporalmente y lo vuelve a traer en la Etapa 3.
 - Quitar `clientes_mock` de un yaml falla con un mensaje claro (`depende de "clientes"`, `requiere ClientesContract`). Quitar `revision_mock` compila y corre.
+
+---
+
+## ADR-017 — Sistema visual: tokens, Figtree y componentes compartidos
+
+**Contexto.** La Fase 0 usó un tema neutro de placeholder. La Fase 1 define el estilo final y lo aplica sin tocar la lógica de los módulos.
+
+**Decisión.**
+- **Colores:**
+  - fondo `#FFFFFF`; superficie `#F6F6F7` (tarjetas, campos, filas agrupadas). Sin bordes ni sombras.
+  - texto `#111113`, secundario `#6E6E73`, terciario `#B4B4B9`. El terciario solo se usa en placeholders y estados deshabilitados: no cumple contraste de texto.
+  - primario `#3B6BEB`, con blanco encima.
+  - Estados, con la saturación del primario (81.5 %) y la luminosidad ajustada a ≥ 4.5:1 sobre fondo y superficie: error `#E01724`, éxito `#0D8247`, aviso `#A45F11`.
+  - El primario sobre superficie da 4.33:1: ahí se usa solo como elemento de interfaz (≥ 3:1), nunca como texto. Por eso `CobroTono` no tiene tono primario.
+- **Forma:**
+  - Radio 24 en tarjetas, campos, zonas de carga y botón principal.
+  - Botón de ícono grande de 56 con radio 28 (`RoundedSuperellipseBorder`, squircle).
+  - Chips y segmentados en píldora.
+- **Espaciado y medidas:**
+  - Escala 4/8/12/16/24/32 (`xs, s, sm, m, l, xl`); margen lateral de pantalla 24.
+  - Campos y botón principal de 64 de alto; filas de opción y navegables de 56.
+- **Tipografía Figtree**, empaquetada en `packages/core/assets/fonts` (pesos 400/500/600/700, SIL OFL 1.1, `OFL.txt` junto a las fuentes). Nunca se descarga en runtime.
+  - Título de pantalla: 32, negrita, tracking −0.5.
+  - Cuerpo 17; secundario 15.
+- **Componentes compartidos** en `theme/componentes.dart`: `CobroScaffoldModal`, `CobroSegmentado`, `CobroZonaCarga`, `CobroCampo` (con `aviso` para datos dudosos y `error`), `CobroFilaNavegable`, `CobroFilaOpcion`, `CobroBotonPrincipal` (deshabilitado y cargando). También `CobroBotonIcono`, `CobroChip`, `CobroCasilla`, `CobroEtiquetaEstado`, `CobroMensaje`, `CobroFilaMiniatura`, `CobroContenido`, `CobroTituloPantalla`, `CobroSeccion` y `mostrarCobroHojaOpciones`.
+- **`theme_overrides`** acepta las claves de `CobroColores.claves`. Se retiraron `secundario` y `borde` (ningún cliente las usaba).
+
+**Consecuencias.**
+- Cambiar el estilo = cambiar `packages/core/lib/src/theme/`. Los módulos no se tocan.
+- `tools/test/estilo_test.dart` recorre `app/lib`, `modules/*/lib` y `modules_mock/*/lib` y falla ante colores, fuentes, espaciados, medidas o radios literales.
+- `packages/core/test/componentes_test.dart` verifica el contraste y el comportamiento de los componentes.

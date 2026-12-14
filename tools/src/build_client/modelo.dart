@@ -20,8 +20,8 @@ final _packageRe = RegExp(r'^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){2,}$');
 final _colorRe = RegExp(r'^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$');
 final _monedaRe = RegExp(r'^[A-Z]{3}$');
 const _clavesColor = {
-  'primario', 'sobrePrimario', 'secundario', 'fondo', 'superficie', 'texto',
-  'textoSecundario', 'borde', 'error', 'exito', 'advertencia',
+  'primario', 'sobrePrimario', 'fondo', 'superficie', 'texto', 'textoSecundario',
+  'textoTerciario', 'error', 'exito', 'advertencia',
 };
 
 /// Roles del core que pueden recibir permisos por defecto (module.yaml: default_roles).

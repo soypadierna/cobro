@@ -74,65 +74,70 @@ class _PantallaRevisionState extends ConsumerState<PantallaRevision> {
   }
 
   String _texto(DecisionRevision d) => switch (d) {
-        Aprobada(:final montoAprobado) => TextosRevision.aprobada(montoAprobado),
-        Rechazada(:final motivo) => TextosRevision.rechazada(motivo),
-        Devuelta(:final motivo) => TextosRevision.devuelta(motivo),
-      };
+    Aprobada(:final montoAprobado) => TextosRevision.aprobada(montoAprobado),
+    Rechazada(:final motivo) => TextosRevision.rechazada(motivo),
+    Devuelta(:final motivo) => TextosRevision.devuelta(motivo),
+  };
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final puedeDecidir = ref.watch(sesionProvider)?.tiene('revision.decidir') ?? false;
-    final gap = SizedBox(height: t.espacios.m);
-    return Scaffold(
-      appBar: AppBar(title: const Text(TextosRevision.titulo)),
-      body: ListView(
-        padding: EdgeInsets.all(t.espacios.m),
-        children: [
-          TextField(controller: _solicitud, decoration: const InputDecoration(labelText: TextosRevision.solicitud)),
+    final gap = SizedBox(height: t.espacios.sm);
+    return CobroScaffoldModal(
+      volver: true,
+      titulo: TextosRevision.titulo,
+      hijos: [
+        CobroCampo(etiqueta: TextosRevision.solicitud, controller: _solicitud),
+        gap,
+        CobroCampo(etiqueta: TextosRevision.cedulaSolicitante, controller: _cedula, teclado: TextInputType.number),
+        gap,
+        CobroBotonPrincipal(
+          key: const Key('revision.recibir'),
+          etiqueta: TextosRevision.recibir,
+          alPresionar: _recibir,
+        ),
+        if (_solicitante != null) ...[gap, CobroMensaje(texto: _solicitante!, tono: CobroTono.neutro)],
+        if (puedeDecidir) ...[
+          const CobroSeccion(TextosRevision.decidir),
+          CobroCampo(etiqueta: TextosRevision.monto, controller: _monto, teclado: TextInputType.number),
           gap,
-          TextField(controller: _cedula, decoration: const InputDecoration(labelText: TextosRevision.cedulaSolicitante)),
+          CobroCampo(etiqueta: TextosRevision.motivo, controller: _motivo),
           gap,
-          FilledButton(key: const Key('revision.recibir'), onPressed: _recibir, child: const Text(TextosRevision.recibir)),
-          if (_solicitante != null) ...[gap, Text(_solicitante!, style: t.tipografia.cuerpo)],
-          if (puedeDecidir) ...[
-            SizedBox(height: t.espacios.l),
-            TextField(
-              controller: _monto,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: TextosRevision.monto),
-            ),
-            gap,
-            TextField(controller: _motivo, decoration: const InputDecoration(labelText: TextosRevision.motivo)),
-            gap,
-            Wrap(
-              spacing: t.espacios.s,
-              runSpacing: t.espacios.s,
-              children: [
-                FilledButton(key: const Key('revision.aprobar'), onPressed: _aprobar, child: const Text(TextosRevision.aprobar)),
-                OutlinedButton(
-                  key: const Key('revision.rechazar'),
-                  onPressed: () => _conMotivo(Rechazada.new),
-                  child: const Text(TextosRevision.rechazar),
-                ),
-                OutlinedButton(
-                  key: const Key('revision.devolver'),
-                  onPressed: () => _conMotivo(Devuelta.new),
-                  child: const Text(TextosRevision.devolver),
-                ),
-              ],
-            ),
-          ],
-          if (_aviso != null) ...[gap, Text(_aviso!, style: t.tipografia.etiqueta.copyWith(color: t.colores.error))],
-          SizedBox(height: t.espacios.l),
-          Text(TextosRevision.decisiones, style: t.tipografia.subtitulo),
-          SizedBox(height: t.espacios.s),
-          if (_decisiones.isEmpty)
-            Text(TextosRevision.sinDecisiones, style: t.tipografia.cuerpo)
-          else
-            for (final d in _decisiones) Text(_texto(d), style: t.tipografia.cuerpo),
+          Wrap(
+            spacing: t.espacios.s,
+            runSpacing: t.espacios.s,
+            children: [
+              CobroChip(
+                key: const Key('revision.aprobar'),
+                etiqueta: TextosRevision.aprobar,
+                seleccionado: true,
+                alTocar: _aprobar,
+              ),
+              CobroChip(
+                key: const Key('revision.rechazar'),
+                etiqueta: TextosRevision.rechazar,
+                alTocar: () => _conMotivo(Rechazada.new),
+              ),
+              CobroChip(
+                key: const Key('revision.devolver'),
+                etiqueta: TextosRevision.devolver,
+                alTocar: () => _conMotivo(Devuelta.new),
+              ),
+            ],
+          ),
         ],
-      ),
+        if (_aviso != null) ...[gap, CobroMensaje(texto: _aviso!)],
+        const CobroSeccion(TextosRevision.decisiones),
+        if (_decisiones.isEmpty)
+          Text(TextosRevision.sinDecisiones, style: t.tipografia.secundario.copyWith(color: t.colores.textoSecundario))
+        else
+          for (final d in _decisiones)
+            Padding(
+              padding: EdgeInsets.only(bottom: t.espacios.s),
+              child: Text(_texto(d), style: t.tipografia.cuerpo.copyWith(color: t.colores.texto)),
+            ),
+      ],
     );
   }
 }

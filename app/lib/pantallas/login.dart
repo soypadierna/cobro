@@ -15,14 +15,14 @@ class _PantallaLoginState extends ConsumerState<PantallaLogin> {
   String? _error;
 
   static String mensajeDe(String? codigo) => switch (codigo) {
-        null => '',
-        'credenciales_invalidas' => TextosCore.credencialesInvalidas,
-        'demasiados_intentos' => TextosCore.demasiadosIntentos,
-        'dispositivo_revocado' => TextosCore.dispositivoRevocado,
-        'sesion_expirada' => TextosCore.sesionExpirada,
-        'sin_conexion' => TextosCore.sinConexion,
-        _ => TextosCore.errorInesperado,
-      };
+    null => '',
+    'credenciales_invalidas' => TextosCore.credencialesInvalidas,
+    'demasiados_intentos' => TextosCore.demasiadosIntentos,
+    'dispositivo_revocado' => TextosCore.dispositivoRevocado,
+    'sesion_expirada' => TextosCore.sesionExpirada,
+    'sin_conexion' => TextosCore.sinConexion,
+    _ => TextosCore.errorInesperado,
+  };
 
   Future<void> _enviar(Map<String, Object?> credenciales) async {
     setState(() {
@@ -45,39 +45,35 @@ class _PantallaLoginState extends ConsumerState<PantallaLogin> {
     final t = context.tokens;
     final config = ref.watch(buildConfigProvider);
     final auth = ref.watch(servicioAuthProvider);
-    final motivo = switch (auth.estado.value) { SinSesion(:final motivo) => motivo, _ => null };
+    final motivo = switch (auth.estado.value) {
+      SinSesion(:final motivo) => motivo,
+      _ => null,
+    };
     final mensaje = _error ?? (motivo == null ? null : mensajeDe(motivo));
 
     return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: EdgeInsets.all(t.espacios.l),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: t.medidas.anchoFormulario),
-            child: Card(
-              child: Padding(
-                padding: EdgeInsets.all(t.espacios.l),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Image.asset(config.logoAsset, height: t.medidas.iconoGrande, semanticLabel: config.appName),
+      body: SafeArea(
+        child: CobroContenido(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.symmetric(vertical: t.espacios.xl),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Image.asset(config.logoAsset, height: t.medidas.iconoGrande, semanticLabel: config.appName),
+                  ),
+                  SizedBox(height: t.espacios.xl),
+                  CobroTituloPantalla(config.appName, subtitulo: TextosCore.iniciarSesion),
+                  SizedBox(height: t.espacios.l),
+                  if (mensaje != null && mensaje.isNotEmpty) ...[
+                    CobroMensaje(key: const Key('login.error'), texto: mensaje),
                     SizedBox(height: t.espacios.m),
-                    Text(config.appName, style: t.tipografia.titulo, textAlign: TextAlign.center),
-                    SizedBox(height: t.espacios.xs),
-                    Text(TextosCore.iniciarSesion,
-                        style: t.tipografia.cuerpo.copyWith(color: t.colores.textoSecundario),
-                        textAlign: TextAlign.center),
-                    SizedBox(height: t.espacios.l),
-                    if (mensaje != null && mensaje.isNotEmpty) ...[
-                      Text(mensaje,
-                          key: const Key('login.error'),
-                          style: t.tipografia.etiqueta.copyWith(color: t.colores.error)),
-                      SizedBox(height: t.espacios.m),
-                    ],
-                    auth.proveedor.construirFormulario(enviar: _enviar, ocupado: _ocupado),
                   ],
-                ),
+                  auth.proveedor.construirFormulario(enviar: _enviar, ocupado: _ocupado),
+                ],
               ),
             ),
           ),

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../textos/textos_core.dart';
+import '../theme/componentes.dart';
 import '../theme/tokens.dart';
 
 /// Método de login intercambiable (ADR-005). Define el formulario y las credenciales que
@@ -27,8 +28,7 @@ class PasswordAuthProvider implements AuthProvider {
   Widget construirFormulario({
     required Future<void> Function(Map<String, Object?> credenciales) enviar,
     required bool ocupado,
-  }) =>
-      _FormularioPassword(enviar: enviar, ocupado: ocupado);
+  }) => _FormularioPassword(enviar: enviar, ocupado: ocupado);
 }
 
 class _FormularioPassword extends StatefulWidget {
@@ -68,29 +68,30 @@ class _FormularioPasswordState extends State<_FormularioPassword> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextFormField(
+          CobroCampo(
             key: const Key('login.usuario'),
+            etiqueta: TextosCore.usuario,
             controller: _usuario,
-            decoration: const InputDecoration(labelText: TextosCore.usuario),
-            autofillHints: const [AutofillHints.username],
-            textInputAction: TextInputAction.next,
-            validator: _obligatorio,
+            autocompletar: const [AutofillHints.username],
+            accionTeclado: TextInputAction.next,
+            validador: _obligatorio,
           ),
-          SizedBox(height: t.espacios.m),
-          TextFormField(
+          SizedBox(height: t.espacios.sm),
+          CobroCampo(
             key: const Key('login.contrasena'),
+            etiqueta: TextosCore.contrasena,
             controller: _contrasena,
-            decoration: const InputDecoration(labelText: TextosCore.contrasena),
-            obscureText: true,
-            autofillHints: const [AutofillHints.password],
-            onFieldSubmitted: (_) => _enviar(),
-            validator: _obligatorio,
+            oculto: true,
+            autocompletar: const [AutofillHints.password],
+            alEnviar: (_) => _enviar(),
+            validador: _obligatorio,
           ),
           SizedBox(height: t.espacios.l),
-          FilledButton(
+          CobroBotonPrincipal(
             key: const Key('login.entrar'),
-            onPressed: widget.ocupado ? null : _enviar,
-            child: const Text(TextosCore.entrar),
+            etiqueta: TextosCore.entrar,
+            alPresionar: _enviar,
+            cargando: widget.ocupado,
           ),
         ],
       ),

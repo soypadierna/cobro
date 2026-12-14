@@ -12,17 +12,17 @@ class PantallaErrorConfiguracion extends StatelessWidget {
     final t = context.tokens;
     return Scaffold(
       body: SafeArea(
-        child: ListView(
-          padding: EdgeInsets.all(t.espacios.l),
-          children: [
-            Icon(Icons.error_outline, size: t.medidas.iconoGrande, color: t.colores.error),
-            SizedBox(height: t.espacios.m),
-            Text(TextosCore.errorConfiguracion, style: t.tipografia.titulo),
-            SizedBox(height: t.espacios.s),
-            Text(TextosCore.errorConfiguracionDetalle, style: t.tipografia.cuerpo),
-            SizedBox(height: t.espacios.m),
-            for (final e in errores) Text('• $e', style: t.tipografia.pequena),
-          ],
+        child: CobroContenido(
+          child: ListView(
+            padding: EdgeInsets.symmetric(vertical: t.espacios.xl),
+            children: [
+              Icon(Icons.error_outline_rounded, size: t.medidas.iconoGrande, color: t.colores.error),
+              SizedBox(height: t.espacios.l),
+              const CobroTituloPantalla(TextosCore.errorConfiguracion, subtitulo: TextosCore.errorConfiguracionDetalle),
+              SizedBox(height: t.espacios.l),
+              for (final e in errores) ...[CobroMensaje(texto: e), SizedBox(height: t.espacios.s)],
+            ],
+          ),
         ),
       ),
     );

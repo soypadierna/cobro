@@ -2,32 +2,57 @@ import 'package:material_ui/material_ui.dart';
 
 import 'tokens.dart';
 
-/// Tema neutro de placeholder. El estilo visual definitivo (mockup) se aplicará cambiando
-/// solo este archivo y tokens.dart; los módulos no se tocan.
-const CobroTokens tokensBase = CobroTokens(
-  colores: CobroColores(
-    primario: Color(0xFF3D4A5C),
+/// Familia tipográfica empaquetada en cobro_core (assets/fonts, licencia OFL). Nunca se
+/// descarga en runtime.
+const String familiaCobro = 'Figtree';
+const String paqueteFuente = 'cobro_core';
+
+TextStyle _estilo(double tamano, FontWeight peso, {double alto = 1.3, double tracking = 0}) => TextStyle(
+  fontFamily: familiaCobro,
+  package: paqueteFuente,
+  fontSize: tamano,
+  fontWeight: peso,
+  height: alto,
+  letterSpacing: tracking,
+);
+
+/// Sistema visual de Cobro (ADR-017). Cambiar el estilo = cambiar este archivo y tokens.dart;
+/// los módulos no se tocan.
+final CobroTokens tokensBase = CobroTokens(
+  colores: const CobroColores(
+    primario: Color(0xFF3B6BEB),
     sobrePrimario: Color(0xFFFFFFFF),
-    secundario: Color(0xFF6B7A8F),
-    fondo: Color(0xFFF5F6F8),
-    superficie: Color(0xFFFFFFFF),
-    texto: Color(0xFF1F2933),
-    textoSecundario: Color(0xFF616E7C),
-    borde: Color(0xFFD3D8DE),
-    error: Color(0xFFB3261E),
-    exito: Color(0xFF2E7D32),
-    advertencia: Color(0xFFB26A00),
+    fondo: Color(0xFFFFFFFF),
+    superficie: Color(0xFFF6F6F7),
+    texto: Color(0xFF111113),
+    textoSecundario: Color(0xFF6E6E73),
+    textoTerciario: Color(0xFFB4B4B9),
+    // Saturación 81.5 % (la del primario), luminosidad ajustada a contraste ≥ 4.5:1.
+    error: Color(0xFFE01724),
+    exito: Color(0xFF0D8247),
+    advertencia: Color(0xFFA45F11),
   ),
-  espacios: CobroEspacios(xs: 4, s: 8, m: 16, l: 24, xl: 40),
-  radios: CobroRadios(s: 4, m: 8, l: 16),
+  espacios: const CobroEspacios(xs: 4, s: 8, sm: 12, m: 16, l: 24, xl: 32, margenPantalla: 24),
+  radios: const CobroRadios(s: 8, m: 16, tarjeta: 24, botonIcono: 28),
   tipografia: CobroTipografia(
-    titulo: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, height: 1.25),
-    subtitulo: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, height: 1.3),
-    cuerpo: TextStyle(fontSize: 15, fontWeight: FontWeight.w400, height: 1.4),
-    etiqueta: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, height: 1.3),
-    pequena: TextStyle(fontSize: 12, fontWeight: FontWeight.w400, height: 1.3),
+    tituloPantalla: _estilo(32, FontWeight.w700, alto: 1.15, tracking: -0.5),
+    titulo: _estilo(22, FontWeight.w700, alto: 1.2, tracking: -0.3),
+    subtitulo: _estilo(17, FontWeight.w600),
+    cuerpo: _estilo(17, FontWeight.w400, alto: 1.35),
+    secundario: _estilo(15, FontWeight.w400, alto: 1.35),
+    etiqueta: _estilo(17, FontWeight.w600),
+    pequena: _estilo(13, FontWeight.w500),
   ),
-  medidas: CobroMedidas(icono: 20, iconoGrande: 48, anchoFormulario: 420, alturaBoton: 44),
+  medidas: const CobroMedidas(
+    icono: 24,
+    iconoGrande: 48,
+    botonIcono: 56,
+    anchoFormulario: 480,
+    alturaBoton: 64,
+    alturaCampo: 64,
+    alturaFila: 56,
+    miniatura: 48,
+  ),
 );
 
 /// Convierte "#RRGGBB" o "#AARRGGBB" en Color. Lanza FormatException si no es válido.
@@ -47,52 +72,145 @@ ThemeData construirTemaCobro({Map<String, String> overridesColores = const {}}) 
     throw ArgumentError('theme_overrides con claves desconocidas: ${desconocidas.join(', ')}');
   }
   final tokens = tokensBase.copyWith(
-    colores: tokensBase.colores.copiarCon({
-      for (final e in overridesColores.entries) e.key: colorDesdeHex(e.value),
-    }),
+    colores: tokensBase.colores.copiarCon({for (final e in overridesColores.entries) e.key: colorDesdeHex(e.value)}),
   );
   final c = tokens.colores;
   final t = tokens.tipografia;
+  final r = tokens.radios;
+  final e = tokens.espacios;
+  final m = tokens.medidas;
+  final sinBorde = OutlineInputBorder(borderRadius: r.bordeTarjeta, borderSide: BorderSide.none);
   final esquema = ColorScheme.fromSeed(seedColor: c.primario).copyWith(
     primary: c.primario,
     onPrimary: c.sobrePrimario,
-    secondary: c.secundario,
-    surface: c.superficie,
+    surface: c.fondo,
     onSurface: c.texto,
+    onSurfaceVariant: c.textoSecundario,
+    surfaceContainerLowest: c.fondo,
+    surfaceContainerLow: c.superficie,
+    surfaceContainer: c.superficie,
+    surfaceContainerHigh: c.superficie,
+    surfaceContainerHighest: c.superficie,
+    surfaceTint: Colors.transparent,
     error: c.error,
-    outline: c.borde,
+    outline: c.textoTerciario,
+    outlineVariant: c.superficie,
   );
   return ThemeData(
     useMaterial3: true,
     colorScheme: esquema,
+    fontFamily: 'packages/$paqueteFuente/$familiaCobro',
     scaffoldBackgroundColor: c.fondo,
+    splashFactory: InkSparkle.splashFactory,
     textTheme: TextTheme(
+      headlineMedium: t.tituloPantalla.copyWith(color: c.texto),
       titleLarge: t.titulo.copyWith(color: c.texto),
       titleMedium: t.subtitulo.copyWith(color: c.texto),
+      bodyLarge: t.cuerpo.copyWith(color: c.texto),
       bodyMedium: t.cuerpo.copyWith(color: c.texto),
-      bodySmall: t.pequena.copyWith(color: c.textoSecundario),
+      bodySmall: t.secundario.copyWith(color: c.textoSecundario),
       labelLarge: t.etiqueta,
+      labelMedium: t.secundario,
+      labelSmall: t.pequena,
     ),
     appBarTheme: AppBarTheme(
-      backgroundColor: c.primario,
-      foregroundColor: c.sobrePrimario,
-      titleTextStyle: t.subtitulo.copyWith(color: c.sobrePrimario),
+      backgroundColor: c.fondo,
+      foregroundColor: c.texto,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      surfaceTintColor: Colors.transparent,
+      centerTitle: false,
+      titleTextStyle: t.subtitulo.copyWith(color: c.texto),
     ),
     inputDecorationTheme: InputDecorationTheme(
-      border: OutlineInputBorder(borderRadius: tokens.radios.bordeM),
-      contentPadding: EdgeInsets.symmetric(horizontal: tokens.espacios.m, vertical: tokens.espacios.s),
+      filled: true,
+      fillColor: c.superficie,
+      border: sinBorde,
+      enabledBorder: sinBorde,
+      focusedBorder: sinBorde,
+      errorBorder: sinBorde,
+      focusedErrorBorder: sinBorde,
+      disabledBorder: sinBorde,
+      contentPadding: EdgeInsets.symmetric(horizontal: e.l, vertical: (m.alturaCampo - 24) / 2),
+      hintStyle: t.cuerpo.copyWith(color: c.textoTerciario),
+      labelStyle: t.cuerpo.copyWith(color: c.textoSecundario),
+      floatingLabelStyle: t.secundario.copyWith(color: c.textoSecundario),
+      helperStyle: t.secundario.copyWith(color: c.textoSecundario),
+      errorStyle: t.secundario.copyWith(color: c.error),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: Size.fromHeight(tokens.medidas.alturaBoton),
-        shape: RoundedRectangleBorder(borderRadius: tokens.radios.bordeM),
+        minimumSize: Size.fromHeight(m.alturaBoton),
+        shape: RoundedRectangleBorder(borderRadius: r.bordeTarjeta),
         textStyle: t.etiqueta,
+        backgroundColor: c.primario,
+        foregroundColor: c.sobrePrimario,
+        disabledBackgroundColor: c.superficie,
+        disabledForegroundColor: c.textoTerciario,
+        elevation: 0,
       ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(foregroundColor: c.primario, textStyle: t.etiqueta),
     ),
     cardTheme: CardThemeData(
       color: c.superficie,
       elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: tokens.radios.bordeL, side: BorderSide(color: c.borde)),
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(borderRadius: r.bordeTarjeta),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: c.superficie,
+      selectedColor: c.primario,
+      labelStyle: t.secundario.copyWith(color: c.texto),
+      secondaryLabelStyle: t.secundario.copyWith(color: c.sobrePrimario),
+      shape: RoundedRectangleBorder(borderRadius: r.pildora),
+      side: BorderSide.none,
+      showCheckmark: false,
+    ),
+    listTileTheme: ListTileThemeData(
+      minTileHeight: m.alturaFila,
+      contentPadding: EdgeInsets.symmetric(horizontal: e.margenPantalla),
+      titleTextStyle: t.cuerpo.copyWith(color: c.texto),
+      subtitleTextStyle: t.secundario.copyWith(color: c.textoSecundario),
+      iconColor: c.texto,
+    ),
+    dividerTheme: DividerThemeData(color: c.superficie, thickness: 1, space: 1),
+    checkboxTheme: CheckboxThemeData(
+      shape: RoundedRectangleBorder(borderRadius: r.bordeS),
+      side: BorderSide(color: c.textoTerciario, width: 2),
+    ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(color: c.primario),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: c.fondo,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      modalElevation: 0,
+      showDragHandle: true,
+      dragHandleColor: c.textoTerciario,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(r.tarjeta))),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: c.fondo,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: r.bordeTarjeta),
+      titleTextStyle: t.titulo.copyWith(color: c.texto),
+      contentTextStyle: t.cuerpo.copyWith(color: c.texto),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: c.texto,
+      contentTextStyle: t.secundario.copyWith(color: c.fondo),
+      behavior: SnackBarBehavior.floating,
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: r.bordeM),
+    ),
+    drawerTheme: DrawerThemeData(backgroundColor: c.fondo, surfaceTintColor: Colors.transparent, elevation: 0),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: c.fondo,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      indicatorColor: c.superficie,
     ),
     extensions: [tokens],
   );
