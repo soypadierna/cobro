@@ -183,37 +183,34 @@ class LectorMlKit implements LectorDocumento {
   }
 }
 
+/// Respuesta del servicio `ocr` (POST /m/solicitud/ocr) como [LecturaDocumento].
+LecturaDocumento lecturaDesdeJson(Map<String, dynamic> r) {
+  List<LineaOcr> lineas(Object? v) => [
+    for (final l in (v as List<dynamic>? ?? const []).cast<Map<String, dynamic>>())
+      LineaOcr(l['texto'] as String, (l['confianza'] as num?)?.toDouble()),
+  ];
+  return LecturaDocumento(
+    codigos: [
+      for (final c in (r['codigos'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>())
+        CodigoLeido(c['formato'] as String, c['texto'] as String),
+    ],
+    lineas: lineas(r['lineas']),
+    confianza: (r['confianza'] as num?)?.toDouble(),
+    pasadas: [
+      for (final p in (r['pasadas'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>())
+        PasadaOcr(p['nombre'] as String? ?? '', lineas(p['lineas']), (p['confianza'] as num?)?.toDouble()),
+    ],
+    rostro: RectanguloRostro.desdeJson(r['rostro']),
+  );
+}
+
 class LectorServidor implements LectorDocumento {
   LectorServidor(this.api);
   final ClienteApi api;
 
   @override
-  Future<LecturaDocumento> leer(Uint8List jpeg) async {
-    final r = await api.enviarArchivo('POST', '/m/solicitud/ocr', jpeg, nombre: 'documento.jpg', mime: 'image/jpeg');
-    return LecturaDocumento(
-      codigos: [
-        for (final c in (r['codigos'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>())
-          CodigoLeido(c['formato'] as String, c['texto'] as String),
-      ],
-      lineas: [
-        for (final l in (r['lineas'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>())
-          LineaOcr(l['texto'] as String, (l['confianza'] as num?)?.toDouble()),
-      ],
-      confianza: (r['confianza'] as num?)?.toDouble(),
-      pasadas: [
-        for (final p in (r['pasadas'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>())
-          PasadaOcr(
-            p['nombre'] as String? ?? '',
-            [
-              for (final l in (p['lineas'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>())
-                LineaOcr(l['texto'] as String, (l['confianza'] as num?)?.toDouble()),
-            ],
-            (p['confianza'] as num?)?.toDouble(),
-          ),
-      ],
-      rostro: RectanguloRostro.desdeJson(r['rostro']),
-    );
-  }
+  Future<LecturaDocumento> leer(Uint8List jpeg) async =>
+      lecturaDesdeJson(await api.enviarArchivo('POST', '/m/solicitud/ocr', jpeg, nombre: 'documento.jpg', mime: 'image/jpeg'));
 }
 
 LectorDocumento lectorPlataforma(ClienteApi api) =>

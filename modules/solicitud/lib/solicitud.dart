@@ -13,7 +13,7 @@ import 'src/servicio.dart';
 import 'src/textos.dart';
 
 export 'src/almacen.dart';
-export 'src/captura/captura.dart' show Captura, FuenteCaptura, LectorDocumento, fuenteCapturaProvider;
+export 'src/captura/captura.dart' show Captura, FuenteCaptura, LectorDocumento, fuenteCapturaProvider, lecturaDesdeJson, lectorPlataforma;
 export 'src/captura/imagen.dart';
 export 'src/extraccion/extractor.dart';
 export 'src/formato.dart';
