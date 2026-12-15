@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoDatePicker, CupertinoDatePickerMode, DatePickerDateOrder;
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
@@ -21,6 +23,11 @@ bool _esEscritorio() => switch (defaultTargetPlatform) {
 
 bool _reducirMovimiento() => WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations;
 
+/// Forma del modal en móvil. [normal]: mide su contenido. [grande]: arranca a 54 del borde
+/// superior con esquinas de 28 y barra de arrastre. [imagen]: igual que grande, sin barra ni
+/// relleno arriba (la imagen llega al borde y la recortan las esquinas).
+enum CobroEstiloModal { normal, grande, imagen }
+
 /// Muestra modales con la transición de Cobro.
 abstract final class CobroModal {
   /// Muestra [builder] en un modal. Sin [pantallaCompleta] mide lo que su contenido (hasta casi
@@ -31,6 +38,21 @@ abstract final class CobroModal {
     FocusManager.instance.primaryFocus?.unfocus();
     return Navigator.of(context, rootNavigator: true).push<T>(
       RutaModalCobro<T>(builder: builder, efectos: context.tokens.efectos, pantallaCompleta: pantallaCompleta),
+    );
+  }
+
+  /// Modal grande (ocupa desde 54 px arriba hasta el borde inferior).
+  static Future<T?> mostrarGrande<T>(BuildContext context, {required WidgetBuilder builder}) =>
+      _mostrarEstilo(context, builder, CobroEstiloModal.grande);
+
+  /// Modal con una imagen arriba, de borde a borde (sin barra de arrastre).
+  static Future<T?> mostrarImagen<T>(BuildContext context, {required WidgetBuilder builder}) =>
+      _mostrarEstilo(context, builder, CobroEstiloModal.imagen);
+
+  static Future<T?> _mostrarEstilo<T>(BuildContext context, WidgetBuilder builder, CobroEstiloModal estilo) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    return Navigator.of(context, rootNavigator: true).push<T>(
+      RutaModalCobro<T>(builder: builder, efectos: context.tokens.efectos, pantallaCompleta: true, estilo: estilo),
     );
   }
 
@@ -77,11 +99,18 @@ abstract final class CobroModal {
 /// Ruta de los modales. Es un PageRoute (no opaco) para que la ruta de fondo reciba su
 /// [delegatedTransition] (Flutter solo la delega entre PageRoutes).
 class RutaModalCobro<T> extends PageRoute<T> {
-  RutaModalCobro({required this.builder, required this.efectos, this.pantallaCompleta = false, super.settings});
+  RutaModalCobro({
+    required this.builder,
+    required this.efectos,
+    this.pantallaCompleta = false,
+    this.estilo = CobroEstiloModal.normal,
+    super.settings,
+  });
 
   final WidgetBuilder builder;
   final CobroEfectos efectos;
   final bool pantallaCompleta;
+  final CobroEstiloModal estilo;
 
   @override
   bool get opaque => false;
@@ -219,10 +248,11 @@ class _MarcoModal extends StatelessWidget {
     final ef = t.efectos;
     final mq = MediaQuery.of(context);
     final escritorio = _esEscritorio();
+    final estilo = ruta.estilo;
+    final grande = estilo != CobroEstiloModal.normal;
+    final radio = grande ? t.radios.modalGrande : ef.radioModal;
     final forma = RoundedRectangleBorder(
-      borderRadius: escritorio
-          ? BorderRadius.circular(ef.radioModal)
-          : BorderRadius.vertical(top: Radius.circular(ef.radioModal)),
+      borderRadius: escritorio ? BorderRadius.circular(radio) : BorderRadius.vertical(top: Radius.circular(radio)),
     );
     final contenido = Material(
       color: t.colores.fondo,
@@ -232,7 +262,7 @@ class _MarcoModal extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!escritorio) const _Asa(),
+          if (!escritorio && estilo != CobroEstiloModal.imagen) const _Asa(),
           if (ruta.pantallaCompleta) Expanded(child: child) else Flexible(child: child),
         ],
       ),
@@ -253,7 +283,12 @@ class _MarcoModal extends StatelessWidget {
     // Móvil: pegado abajo; sube con el teclado y deja ver arriba la ruta de fondo encogida.
     final teclado = mq.viewInsets.bottom;
     return Padding(
-      padding: EdgeInsets.only(top: mq.padding.top + ef.desplazamientoFondoModal + t.espacios.s, bottom: teclado),
+      padding: EdgeInsets.only(
+        top: grande
+            ? math.max(t.medidas.margenModalGrande, mq.padding.top + ef.desplazamientoFondoModal)
+            : mq.padding.top + ef.desplazamientoFondoModal + t.espacios.s,
+        bottom: teclado,
+      ),
       child: MediaQuery(
         data: mq.copyWith(
           viewInsets: mq.viewInsets.copyWith(bottom: 0),

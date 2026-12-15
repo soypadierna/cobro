@@ -599,12 +599,21 @@ class CobroCasilla extends StatelessWidget {
   }
 }
 
-/// Botón principal (alto 64) con estados deshabilitado (alPresionar null) y cargando.
+/// Botón principal: píldora de alto 50 y ancho completo. Deshabilitado (alPresionar null): fondo
+/// superficie y texto gris. Cargando: indicador gris, deshabilitado. [secundario]: fondo superficie
+/// y texto oscuro (p. ej. "Cancelar").
 class CobroBotonPrincipal extends StatelessWidget {
-  const CobroBotonPrincipal({super.key, required this.etiqueta, required this.alPresionar, this.cargando = false});
+  const CobroBotonPrincipal({
+    super.key,
+    required this.etiqueta,
+    required this.alPresionar,
+    this.cargando = false,
+    this.secundario = false,
+  });
   final String etiqueta;
   final VoidCallback? alPresionar;
   final bool cargando;
+  final bool secundario;
 
   @override
   Widget build(BuildContext context) {
@@ -614,15 +623,13 @@ class CobroBotonPrincipal extends StatelessWidget {
       liveRegion: cargando,
       child: FilledButton(
         onPressed: cargando ? null : alPresionar,
-        style: cargando
-            ? FilledButton.styleFrom(disabledBackgroundColor: c.primario, disabledForegroundColor: c.sobrePrimario)
-            : null,
+        style: secundario ? FilledButton.styleFrom(backgroundColor: c.superficie, foregroundColor: c.texto) : null,
         child: cargando
             ? SizedBox.square(
-                dimension: t.medidas.icono,
+                dimension: t.medidas.icono - 2,
                 child: CircularProgressIndicator(
-                  strokeWidth: t.espacios.xs / 2 + 1,
-                  color: c.sobrePrimario,
+                  strokeWidth: t.espacios.xs / 2 + 0.5,
+                  color: c.textoSecundario,
                   semanticsLabel: etiqueta,
                 ),
               )

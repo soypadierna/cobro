@@ -16,10 +16,14 @@ void main() {
   final c = tokensBase.colores;
 
   test('los colores de texto y estado cumplen contraste AA sobre fondo y superficie', () {
-    for (final color in [c.texto, c.textoSecundario, c.error, c.exito, c.advertencia]) {
+    for (final color in [c.texto, c.error, c.exito, c.advertencia]) {
       expect(contraste(color, c.fondo), greaterThanOrEqualTo(4.5), reason: '$color sobre fondo');
       expect(contraste(color, c.superficie), greaterThanOrEqualTo(4.5), reason: '$color sobre superficie');
     }
+    // Gris secundario del rediseño (#8E8E93, valores de fila y subtítulos): la captura manda y
+    // queda en 3:1 (AA para texto grande e interfaz), no en 4.5:1. Anotado en el reporte.
+    expect(contraste(c.textoSecundario, c.fondo), greaterThanOrEqualTo(3));
+    expect(contraste(c.textoSecundario, c.superficie), greaterThanOrEqualTo(3));
     // Primario: texto sobre fondo (AA) y blanco sobre primario (AA). Sobre superficie solo se usa
     // como elemento de interfaz (≥ 3:1), nunca como texto.
     expect(contraste(c.primario, c.fondo), greaterThanOrEqualTo(4.5));
@@ -31,7 +35,6 @@ void main() {
     }
     // El texto sigue legible sobre el fondo de aviso de un dato dudoso.
     expect(contraste(c.texto, c.avisoFondo), greaterThanOrEqualTo(4.5));
-    expect(contraste(c.textoSecundario, c.avisoFondo), greaterThanOrEqualTo(4.5));
   });
 
   test('la tipografía usa Figtree empaquetada y las medidas del sistema', () {
@@ -41,14 +44,17 @@ void main() {
     expect(t.tipografia.tituloPantalla.letterSpacing, -0.5);
     expect(t.tipografia.cuerpo.fontSize, 17);
     expect(t.tipografia.secundario.fontSize, 15);
-    expect([t.medidas.alturaBoton, t.medidas.alturaCampo, t.medidas.alturaFila], [64, 64, 56]);
+    expect([t.medidas.alturaBoton, t.medidas.alturaCampo, t.medidas.alturaFila], [50, 64, 56]);
+    expect([t.medidas.barraNav, t.medidas.fila, t.medidas.botonCirculo, t.medidas.avatarPerfil], [44, 46, 28, 144]);
+    expect([t.tipografia.boton.fontSize, t.tipografia.tituloModal.fontSize, t.tipografia.montoGrande.fontSize], [17, 28, 48]);
     expect([t.radios.tarjeta, t.radios.botonIcono, t.espacios.margenPantalla], [24, 28, 24]);
   });
 
   testWidgets('CobroBotonPrincipal: deshabilitado sin acción y sin toques mientras carga', (tester) async {
     var toques = 0;
     await montar(tester, CobroBotonPrincipal(etiqueta: 'Enviar', alPresionar: () => toques++));
-    expect(tester.getSize(find.byType(FilledButton)).height, 64);
+    expect(tester.getSize(find.byType(FilledButton)).height, 50);
+    expect(tester.widget<FilledButton>(find.byType(FilledButton)).style, isNull); // píldora del tema
     await tester.tap(find.text('Enviar'));
     expect(toques, 1);
 

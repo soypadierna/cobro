@@ -25,7 +25,7 @@ InputDecoration decoracionSinCaja({String? pista, TextStyle? estiloPista}) => In
 );
 
 /// Forma dibujada con trazo (ícono de línea con el grosor exacto del diseño).
-enum CobroForma { cruz, mas, chevronDerecha, chevronAbajo, chevronArriba }
+enum CobroForma { cruz, mas, chevronDerecha, chevronIzquierda, chevronAbajo, chevronArriba, check }
 
 /// Ícono de trazo en una caja de 24 unidades, escalado a [tamano]. [trazo] va en unidades de la
 /// caja (como `stroke-width` de un SVG de 24×24).
@@ -79,6 +79,16 @@ class _PintorTrazo extends CustomPainter {
           ..moveTo(9, 6)
           ..lineTo(15, 12)
           ..lineTo(9, 18);
+      case CobroForma.chevronIzquierda:
+        camino
+          ..moveTo(15, 6)
+          ..lineTo(9, 12)
+          ..lineTo(15, 18);
+      case CobroForma.check:
+        camino
+          ..moveTo(5, 12.5)
+          ..lineTo(10, 17.5)
+          ..lineTo(19, 7);
       case CobroForma.chevronAbajo:
         camino
           ..moveTo(6, 9)
@@ -504,11 +514,12 @@ class _Punto extends StatelessWidget {
 
 /// Avatar circular (52) con una foto o, si no hay, un ícono de persona gris.
 class CobroAvatar extends StatelessWidget {
-  const CobroAvatar({super.key, this.imagen});
+  const CobroAvatar({super.key, this.imagen, this.lado = ladoBase});
 
-  static const double lado = 52;
+  static const double ladoBase = 52;
 
   final ImageProvider? imagen;
+  final double lado;
 
   @override
   Widget build(BuildContext context) {
@@ -518,9 +529,16 @@ class CobroAvatar extends StatelessWidget {
         width: lado,
         height: lado,
         clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(color: c.avatarFondo, shape: BoxShape.circle),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [c.avatarFondo, c.avatarDegradado],
+          ),
+        ),
         child: imagen == null
-            ? Icon(Icons.person_rounded, size: 34, color: c.avatarIcono)
+            ? Icon(Icons.person_rounded, size: lado * 0.67, color: c.avatarIcono)
             : Image(image: imagen!, fit: BoxFit.cover, gaplessPlayback: true),
       ),
     );
