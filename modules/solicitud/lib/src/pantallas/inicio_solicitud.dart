@@ -145,9 +145,16 @@ class SesionCaptura extends ChangeNotifier {
 
   bool get completa => imagenes.length >= requeridas && imagenes.every((i) => !i.analizando && i.preparada != null);
 
-  /// Lado de cada imagen: el leído o, si no se reconoció, por orden.
-  String lado(ImagenDocumento i) =>
-      (i.lado ?? (imagenes.indexOf(i) == 0 ? LadoDocumento.frente : LadoDocumento.reverso)).name;
+  /// Lado de cada imagen: el leído; si no se reconoció, el que ninguna otra tiene (como en el
+  /// paso 1) y, si ninguna se reconoció, por orden.
+  String lado(ImagenDocumento i) {
+    if (i.lado != null) return i.lado!.name;
+    final tomados = {for (final o in imagenes) if (!identical(o, i) && o.lado != null) o.lado!};
+    if (tomados.length == 1) {
+      return (tomados.first == LadoDocumento.frente ? LadoDocumento.reverso : LadoDocumento.frente).name;
+    }
+    return (imagenes.indexOf(i) == 0 ? LadoDocumento.frente : LadoDocumento.reverso).name;
+  }
 
   @override
   void dispose() {
@@ -388,7 +395,7 @@ class _EstadoVistaPrevia extends State<_VistaPrevia> {
     EtapaImagen.lista when _problema(i) != null => _problema(i)!,
     EtapaImagen.lista =>
       _actual < _s.imagenes.length - 1 || _s.imagenes.length < _s.requeridas
-          ? TextosSolicitud.listaFaltaReverso
+          ? (_s.lado(i) == 'reverso' ? TextosSolicitud.listaFaltaFrente : TextosSolicitud.listaFaltaReverso)
           : TextosSolicitud.listaRevisa,
   };
 

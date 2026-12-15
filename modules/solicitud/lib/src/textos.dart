@@ -165,6 +165,7 @@ abstract final class TextosSolicitud {
   static const enderezando = 'Enderezando…';
   static const leyendoDatos = 'Leyendo datos…';
   static const listaFaltaReverso = 'Lista. Falta el reverso.';
+  static const listaFaltaFrente = 'Lista. Falta el frente.';
   static const listaRevisa = 'Lista. Revisa que se lea bien.';
   static const noSeLeyeron = 'No pudimos leer los datos. Podrás escribirlos en el siguiente paso.';
   static const verReverso = 'Ver reverso';
