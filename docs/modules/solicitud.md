@@ -139,7 +139,7 @@ Paso 2, en detalle:
 - **Imagen del documento de identidad** (ADR-021), en este orden fijo: preparar → previsualizar → analizar → comprimir → guardar.
   1. **Preparar:** detectar la tarjeta (contornos con proporción ID-1 sobre varios mapas; sin borde visible, el bloque de contenido), recortar y corregir la perspectiva, y orientar 0°/180° por el texto que se lee (no por EXIF). Android/iOS: OpenCV en el equipo (`dartcv4`) + ML Kit; Windows: servicio `ocr`. Mismo algoritmo y umbrales (`infra/ocr/preparacion.py` = `lib/src/preparacion/geometria.dart`).
   2. **Previsualizar:** modal con la foto preparada, "Usar" / "Tomar de nuevo" (o "Elegir otra"). Si no se detectó el documento, solo se puede repetir.
-  3. **Analizar** la foto preparada a resolución completa (lado largo ≤ 2000, JPEG 92, solo en memoria). La miniatura lleva el marco animado de core (`CobroAnalisisDocumento`) y el texto es el paso real que corre; al terminar, el borde queda del color del resultado (ADR-021). Captura: `docs/capturas/android_analisis.png`.
+  3. **Analizar** la foto preparada a resolución completa (lado largo ≤ 2000, JPEG 92, solo en memoria). La miniatura lleva el marco animado de core (`CobroAnalisisDocumento`) y el texto es el paso real que corre; al terminar, el borde queda del color del resultado (ADR-021). Capturas: `docs/capturas/android_analisis.png`, `windows_analisis.png`.
   4. **Comprimir:** lado ≤ 1600 px, JPEG 75, sin EXIF/ICC/XMP. El SHA-256 es del archivo final.
   5. **Guardar** en el almacén cifrado y el outbox. La foto original no se guarda en ningún lado (ni equipo, ni outbox, ni servidor).
 - Las imágenes opcionales (no de identidad) solo se comprimen y guardan.
