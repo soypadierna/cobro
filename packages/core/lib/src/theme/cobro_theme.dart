@@ -78,6 +78,26 @@ final CobroTokens tokensBase = CobroTokens(
     alturaFila: 56,
     miniatura: 48,
   ),
+  efectos: const CobroEfectos(
+    duracionModal: Duration(milliseconds: 480),
+    curvaModal: Cubic(0.32, 0.72, 0, 1),
+    duracionFundido: Duration(milliseconds: 200),
+    escalaFondoModal: 0.92,
+    desplazamientoFondoModal: 14,
+    radioModal: 20,
+    anchoModal: 480,
+    fondoModal: Color(0xFF000000),
+    veloModal: Color(0x2E000000), // negro al 18 %
+    asaModal: Color(0xFFD1D1D6),
+    anchoAsa: 36,
+    altoAsa: 5,
+    analisisInicio: Color(0xFF3B6BEB),
+    analisisFin: Color(0xFF8B5CF6),
+    duracionBarrido: Duration(milliseconds: 1600),
+    duracionGiro: Duration(milliseconds: 2400),
+    duracionResultado: Duration(milliseconds: 300),
+    grosorBordeAnalisis: 2.5,
+  ),
 );
 
 /// Convierte "#RRGGBB" o "#AARRGGBB" en Color. Lanza FormatException si no es válido.

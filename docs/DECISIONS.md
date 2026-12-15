@@ -326,3 +326,23 @@ Formato: contexto, decisión y consecuencias. Una ADR aceptada no se edita: se r
 - Figtree no trae el glifo ₡: el sistema lo dibuja con su fuente.
 - El QR del reverso de la cédula CR no se decodifica: su contenido no está documentado.
 
+---
+
+## ADR-020 — Una sola transición de modal, en core
+
+**Contexto.** ADR-019 usó las hojas Cupertino del SDK y "Nueva solicitud" era un modal. Se pidió que "Nueva solicitud" sea una pantalla normal y que todos los modales (selectores, fiador, nota, fecha, país, origen de la imagen, vista previa, confirmaciones) compartan una transición propia, definida en un solo lugar.
+
+**Decisión.**
+- `CobroModal.mostrar` / `CobroHoja.mostrar` (`packages/core/lib/src/theme/hojas.dart`) empujan una `RutaModalCobro`. Es un `PageRoute` no opaco: Flutter solo delega la transición de la ruta de fondo (`delegatedTransition`) entre `PageRoute`.
+- Ruta de fondo: escala 0.92, baja 14 px, radio 20 y una capa negra al 18 %, sobre fondo negro. Modal: entra desde abajo, con radio superior 20 y barra de arrastre. 480 ms, `Cubic(0.32, 0.72, 0, 1)`. Todo sale de `CobroTokens.efectos`.
+- Se cierra con la X, deslizando hacia abajo (sigue al dedo sin curva; se cierra si se suelta por debajo del 70 % o rápido), tocando fuera o con "atrás".
+- Escritorio (Windows, macOS, Linux): mismo efecto, modal centrado, ancho máximo 480 y sin barra de arrastre.
+- "Reducir movimiento" del sistema: fundido de 200 ms y el fondo solo se oscurece.
+- Un modal sobre otro no vuelve a encoger al de abajo (misma `delegatedTransition`).
+- `tools/test/estilo_test.dart` falla si la app o un módulo llama a `showModalBottomSheet`, `showDialog`, `showGeneralDialog`, `showCupertinoSheet`, `showCupertinoModalPopup`, `showDatePicker`, `showTimePicker` o crea rutas de diálogo propias.
+- "Nueva solicitud" y "Corregir solicitud" son rutas normales de go_router con botón "volver". Se retiró `CobroPaginaHoja`.
+
+**Consecuencias.**
+- Cambiar la transición = cambiar `hojas.dart` y los tokens; los módulos no se tocan.
+- Con contenido desplazable, arrastrar sobre la lista la desplaza: el modal se cierra arrastrando desde el encabezado o la barra.
+

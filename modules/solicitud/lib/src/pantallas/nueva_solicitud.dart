@@ -554,7 +554,11 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
   }
 
   Future<void> _elegirFiador() async {
-    final r = await mostrarCobroHoja<(Cliente, EstadoFiador)>(context, builder: (_) => const _HojaFiador());
+    final r = await CobroModal.mostrar<(Cliente, EstadoFiador)>(
+      context,
+      pantallaCompleta: true,
+      builder: (_) => const _HojaFiador(),
+    );
     if (r == null) return;
     if (r.$1.id.isEmpty) {
       _fiador = null;
@@ -567,8 +571,10 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
   }
 
   Future<void> _editarNota() async {
-    await mostrarCobroHoja<void>(
+    await CobroModal.mostrar<void>(
       context,
+      // Pantalla completa: el campo de varias líneas y el teclado necesitan espacio.
+      pantallaCompleta: true,
       builder: (context) => CobroHoja(
         titulo: TextosSolicitud.nota,
         hijos: [
@@ -688,6 +694,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     final titulo = _reenvio ? TextosSolicitud.corregir : TextosSolicitud.nueva;
     if (cfg == null || !_cargado) {
       return CobroScaffoldModal(
+        volver: true,
         titulo: titulo,
         hijos: [if (cfg == null && _cargado) const CobroMensaje(texto: TextosCore.errorInesperado)],
       );
@@ -709,6 +716,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     final telefonoMalo = telefonoEscrito.length >= 6 && telefonoE164(_pais, _telefono.text) == null;
 
     return CobroScaffoldModal(
+      volver: true,
       titulo: titulo,
       // El error del envío va junto al botón: ahí está el usuario cuando lo toca.
       pie: Column(

@@ -103,7 +103,7 @@ Nada sensible en URLs: la cédula va en el cuerpo. Ver solicitudes ajenas sin `v
 ## 7. UI
 
 - `/solicitudes`: "Solicitudes", la lista propia con su estado. Sincroniza al abrir.
-- `/solicitudes/nueva` y `/solicitudes/:id/corregir`: hoja estilo iOS "Nueva solicitud" (`CobroPaginaHoja`; solo cliente nuevo, ADR-018). Capturas en `docs/capturas/{android,windows}_{sin_imagenes,cargado,visor,fecha,desplegado,enviada}.png` (espécimen ficticio):
+- `/solicitudes/nueva` y `/solicitudes/:id/corregir`: pantalla "Nueva solicitud" (ruta normal con "volver"; solo cliente nuevo, ADR-018). Selectores, fiador, nota, fecha y visor son modales de core (ADR-020). Capturas en `docs/capturas/{android,windows}_{sin_imagenes,cargado,visor,fecha,desplegado,enviada}.png` (espécimen ficticio):
   - **Zona de carga:** vacía ("Subir imágenes · Cédula por ambos lados") o con miniaturas en fila horizontal. El título es el tipo de identificación (Cédula / DIMEX). Tocar una miniatura muestra la imagen; la X la quita. El "+" desaparece cuando el documento está completo y no hay opcionales.
   - **Lado de cada imagen:** provisional (el primero que falte) y corregido por la lectura (la MRZ indica reverso). Si ese lado ya lo tenía otra imagen, se intercambian.
   - **Estado de la lectura** bajo las miniaturas: leyendo (spinner), correcta, dudosa (con los campos a revisar) o fallida, más lo que falte.
