@@ -23,7 +23,7 @@ abstract final class TextosSolicitud {
   static String quitarImagen(String etiqueta) => 'Quitar imagen $etiqueta';
   static const tomarFoto = 'Tomar foto';
   static const tomarFotoDetalle = 'Escanea el documento con la cámara';
-  static const elegirImagen = 'Elegir imagen';
+  static const elegirImagen = 'Elegir imágenes';
   static const elegirImagenDetalle = 'Desde los archivos del equipo';
   static const tipoDocumento = 'Tipo de documento';
   static const revisaFoto = 'Revisa la foto';
@@ -35,6 +35,13 @@ abstract final class TextosSolicitud {
   static const usar = 'Usar';
   static const tomarDeNuevo = 'Tomar de nuevo';
   static const elegirOtra = 'Elegir otra';
+  static const elegirOtras = 'Elegir otras';
+  static const revisaFotos = 'Revisa las fotos';
+  static const documentoNoDetectadoEn = 'En una de las fotos no encontramos el documento';
+  static const sinDocumento = 'Sin documento';
+  static String ladoRepetido(String lado) => 'Las dos imágenes son del $lado';
+  static const reemplazaUna = 'Quita una y agrega la del otro lado';
+  static const ladosNombre = {'frente': 'frente', 'reverso': 'reverso'};
   static const preparando = 'Preparando la foto…';
   static const errorPreparar = 'No se pudo preparar la foto. Revisa la conexión e intenta de nuevo.';
   static const quitar = 'Quitar';

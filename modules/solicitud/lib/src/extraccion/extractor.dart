@@ -308,6 +308,16 @@ Mrz? leerMrzTd1(String texto, {DateTime? hoy}) {
 }
 
 /// Hay líneas con forma de MRZ (aunque no validen): la imagen es un reverso.
+/// Lado de una imagen por su contenido: con código de barras o MRZ es el reverso; si no, lo que
+/// diga el extractor del país (etiquetas del frente); si no, rostro y texto son el frente. El rostro
+/// solo no basta: el reverso de la cédula de Costa Rica trae una foto pequeña.
+LadoDocumento? ladoPorContenido(LecturaDocumento l, ResultadoExtraccion r) {
+  if (l.codigos.isNotEmpty || l.porPasada.any(pareceMrz)) return LadoDocumento.reverso;
+  if (r.lado != null) return r.lado;
+  if (l.rostro != null && l.lineas.isNotEmpty) return LadoDocumento.frente;
+  return null;
+}
+
 bool pareceMrz(LecturaDocumento l) => l.lineas.any(
       (x) =>
           RegExp(r'<{3,}').hasMatch(x.texto) ||

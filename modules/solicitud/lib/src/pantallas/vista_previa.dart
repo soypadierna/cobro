@@ -7,33 +7,62 @@ import '../textos.dart';
 
 enum DecisionVistaPrevia { usar, repetir }
 
-/// Vista previa de la foto preparada (recortada y orientada) antes de analizarla (ADR-021).
-/// Sin [imagen] (no se detectó el documento) solo deja repetir: esa foto no se puede usar.
-Future<DecisionVistaPrevia?> mostrarVistaPrevia(BuildContext context, {Uint8List? imagen, required bool camara}) {
-  final repetir = camara ? TextosSolicitud.tomarDeNuevo : TextosSolicitud.elegirOtra;
+/// Vista previa de las fotos preparadas (recortadas y orientadas) antes de analizarlas
+/// (ADR-021). Un null en [imagenes] es una foto donde no se detectó el documento: entonces solo
+/// se puede repetir.
+Future<DecisionVistaPrevia?> mostrarVistaPrevia(
+  BuildContext context, {
+  required List<Uint8List?> imagenes,
+  required bool camara,
+}) {
+  final todas = imagenes.every((i) => i != null);
+  final varias = imagenes.length > 1;
+  final repetir = camara ? TextosSolicitud.tomarDeNuevo : (varias ? TextosSolicitud.elegirOtras : TextosSolicitud.elegirOtra);
+  final titulo = todas
+      ? (varias ? TextosSolicitud.revisaFotos : TextosSolicitud.revisaFoto)
+      : (varias ? TextosSolicitud.documentoNoDetectadoEn : TextosSolicitud.documentoNoDetectado);
   return CobroHoja.mostrar<DecisionVistaPrevia>(
     context,
-    titulo: imagen == null ? TextosSolicitud.documentoNoDetectado : TextosSolicitud.revisaFoto,
+    titulo: titulo,
     hijos: (context) {
       final t = context.tokens;
-      return [
-        if (imagen != null)
-          ClipRRect(
-            borderRadius: BorderRadius.circular(t.radios.m),
-            child: AspectRatio(
-              aspectRatio: razonId1,
-              child: Image.memory(
-                imagen,
-                key: const Key('vista.imagen'),
-                fit: BoxFit.cover,
-                gaplessPlayback: true,
-                semanticLabel: TextosSolicitud.fotoPreparada,
-              ),
-            ),
+      Widget foto(int i) {
+        final imagen = imagenes[i];
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(t.radios.m),
+          child: AspectRatio(
+            aspectRatio: razonId1,
+            child: imagen == null
+                ? ColoredBox(
+                    key: Key('vista.sin_documento.$i'),
+                    color: t.colores.avatarFondo,
+                    child: Center(
+                      child: Text(
+                        TextosSolicitud.sinDocumento,
+                        style: t.tipografia.cuerpo.copyWith(color: t.colores.error),
+                      ),
+                    ),
+                  )
+                : Image.memory(
+                    imagen,
+                    key: Key('vista.imagen.$i'),
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    semanticLabel: TextosSolicitud.fotoPreparada,
+                  ),
           ),
+        );
+      }
+
+      return [
+        for (var i = 0; i < imagenes.length; i++) ...[
+          if (i > 0) SizedBox(height: t.espacios.s),
+          // Sin ninguna foto con documento (una sola foto): solo el texto.
+          if (varias || imagenes[i] != null) foto(i),
+        ],
         SizedBox(height: t.espacios.m),
         Text(
-          imagen == null ? TextosSolicitud.documentoNoDetectadoDetalle : TextosSolicitud.revisaFotoDetalle,
+          todas ? TextosSolicitud.revisaFotoDetalle : TextosSolicitud.documentoNoDetectadoDetalle,
           style: t.tipografia.cuerpo.copyWith(color: t.colores.textoSecundario),
         ),
       ];
@@ -42,7 +71,7 @@ Future<DecisionVistaPrevia?> mostrarVistaPrevia(BuildContext context, {Uint8List
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (imagen != null) ...[
+        if (todas) ...[
           CobroBotonPrincipal(
             key: const Key('vista.usar'),
             etiqueta: TextosSolicitud.usar,

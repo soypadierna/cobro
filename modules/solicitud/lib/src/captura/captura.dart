@@ -41,7 +41,33 @@ class Gps {
 abstract class FuenteCaptura {
   bool get puedeUsarCamara;
   Future<Captura?> tomarFoto();
-  Future<Captura?> elegirImagen();
+
+  /// Hasta [maximo] imágenes de la galería o de archivos (vacío si se cancela).
+  Future<List<Captura>> elegirImagenes(int maximo);
+}
+
+/// Copia temporal de image_picker: se lee y se borra si es de la app (Android/iOS).
+Future<List<Captura>> _leerElegidas(List<XFile> f, int maximo, {required bool borrar}) async {
+  final r = <Captura>[];
+  for (final x in f.take(maximo)) {
+    r.add(Captura(bytes: await x.readAsBytes(), origen: 'galeria', capturadoAt: DateTime.now().toUtc()));
+  }
+  if (borrar) {
+    for (final x in f) {
+      await _borrar(x.path);
+    }
+  }
+  return r;
+}
+
+Future<List<XFile>> _elegir(int maximo, {bool metadatos = true}) async {
+  final picker = ImagePicker();
+  // pickMultiImage exige un límite de 2 o más.
+  if (maximo <= 1) {
+    final f = await picker.pickImage(source: ImageSource.gallery, requestFullMetadata: metadatos);
+    return [?f];
+  }
+  return picker.pickMultiImage(limit: maximo, requestFullMetadata: metadatos);
 }
 
 /// Lee códigos y texto. Android: ML Kit en el equipo (sin conexión). Windows: servicio OCR del
@@ -110,13 +136,9 @@ class FuenteCapturaAndroid implements FuenteCaptura {
   }
 
   @override
-  Future<Captura?> elegirImagen() async {
-    final f = await ImagePicker().pickImage(source: ImageSource.gallery, requestFullMetadata: false);
-    if (f == null) return null;
-    final bytes = await f.readAsBytes();
-    await _borrar(f.path); // en Android es una copia en la caché de la app
-    return Captura(bytes: bytes, origen: 'galeria', capturadoAt: DateTime.now().toUtc());
-  }
+  Future<List<Captura>> elegirImagenes(int maximo) async =>
+      // En Android/iOS son copias en la caché de la app: se borran.
+      _leerElegidas(await _elegir(maximo, metadatos: false), maximo, borrar: true);
 }
 
 class FuenteCapturaEscritorio implements FuenteCaptura {
@@ -127,12 +149,9 @@ class FuenteCapturaEscritorio implements FuenteCaptura {
   Future<Captura?> tomarFoto() async => null;
 
   @override
-  Future<Captura?> elegirImagen() async {
-    // En escritorio el archivo es del usuario: se lee y no se toca.
-    final f = await ImagePicker().pickImage(source: ImageSource.gallery);
-    if (f == null) return null;
-    return Captura(bytes: await f.readAsBytes(), origen: 'galeria', capturadoAt: DateTime.now().toUtc());
-  }
+  Future<List<Captura>> elegirImagenes(int maximo) async =>
+      // En escritorio los archivos son del usuario: se leen y no se tocan.
+      _leerElegidas(await _elegir(maximo), maximo, borrar: false);
 }
 
 FuenteCaptura fuenteCapturaPlataforma() =>

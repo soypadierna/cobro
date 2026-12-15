@@ -333,6 +333,7 @@ class CobroMiniaturaCarga extends StatelessWidget {
     required this.etiquetaQuitar,
     this.alQuitar,
     this.alTocar,
+    this.marcada = false,
   });
 
   static const double lado = 92;
@@ -346,84 +347,95 @@ class CobroMiniaturaCarga extends StatelessWidget {
   final VoidCallback? alQuitar;
   final VoidCallback? alTocar;
 
+  /// Borde de error: la imagen no sirve (p. ej. lado repetido o de otro documento).
+  final bool marcada;
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = t.colores;
     return SizedBox.square(
       dimension: lado,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(t.radios.miniatura),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            ColoredBox(color: c.avatarFondo),
-            FittedBox(fit: BoxFit.cover, clipBehavior: Clip.hardEdge, child: imagen),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: _altoVelo,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.bottomCenter,
-                    end: Alignment.topCenter,
-                    colors: [c.velo, c.velo.withValues(alpha: 0)],
+      child: Container(
+        foregroundDecoration: marcada
+            ? BoxDecoration(
+                border: Border.all(color: c.error, width: 2.5),
+                borderRadius: BorderRadius.circular(t.radios.miniatura),
+              )
+            : null,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(t.radios.miniatura),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ColoredBox(color: c.avatarFondo),
+              FittedBox(fit: BoxFit.cover, clipBehavior: Clip.hardEdge, child: imagen),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: _altoVelo,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      colors: [c.velo, c.velo.withValues(alpha: 0)],
+                    ),
                   ),
                 ),
               ),
-            ),
-            Positioned(
-              left: t.espacios.sm,
-              right: t.espacios.s,
-              bottom: t.espacios.s,
-              child: Text(
-                etiqueta,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.tipografia.pequena.copyWith(color: c.sobrePrimario, fontWeight: FontWeight.w700),
-              ),
-            ),
-            Positioned.fill(
-              child: Material(
-                type: MaterialType.transparency,
-                child: InkWell(onTap: alTocar),
-              ),
-            ),
-            if (alQuitar != null)
               Positioned(
-                top: 6,
-                right: 6,
-                child: Semantics(
-                  container: true,
-                  button: true,
-                  label: etiquetaQuitar,
-                  excludeSemantics: true,
-                  child: Tooltip(
-                    message: etiquetaQuitar,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        boxShadow: [BoxShadow(color: c.sombra, blurRadius: 3, offset: const Offset(0, 1))],
-                      ),
-                      child: Material(
-                        color: c.fondo,
-                        shape: const CircleBorder(),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: alQuitar,
-                          child: SizedBox.square(
-                            dimension: _ladoQuitar,
-                            child: Center(child: CobroTrazo(CobroForma.cruz, tamano: 12, trazo: 3, color: c.texto)),
+                left: t.espacios.sm,
+                right: t.espacios.s,
+                bottom: t.espacios.s,
+                child: Text(
+                  etiqueta,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.tipografia.pequena.copyWith(color: c.sobrePrimario, fontWeight: FontWeight.w700),
+                ),
+              ),
+              Positioned.fill(
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(onTap: alTocar),
+                ),
+              ),
+              if (alQuitar != null)
+                Positioned(
+                  top: 6,
+                  right: 6,
+                  child: Semantics(
+                    container: true,
+                    button: true,
+                    label: etiquetaQuitar,
+                    excludeSemantics: true,
+                    child: Tooltip(
+                      message: etiquetaQuitar,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          boxShadow: [BoxShadow(color: c.sombra, blurRadius: 3, offset: const Offset(0, 1))],
+                        ),
+                        child: Material(
+                          color: c.fondo,
+                          shape: const CircleBorder(),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: alQuitar,
+                            child: SizedBox.square(
+                              dimension: _ladoQuitar,
+                              child: Center(child: CobroTrazo(CobroForma.cruz, tamano: 12, trazo: 3, color: c.texto)),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -947,7 +959,9 @@ class CobroCampoTelefono extends StatelessWidget {
                   borderRadius: t.radios.bordeS,
                   child: Container(
                     padding: EdgeInsets.only(right: t.espacios.sm),
-                    decoration: BoxDecoration(border: Border(right: BorderSide(color: c.lineaCampo))),
+                    decoration: BoxDecoration(
+                      border: Border(right: BorderSide(color: c.lineaCampo)),
+                    ),
                     child: Row(
                       children: [
                         CobroBandera(pais),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:cobro_core/cobro_core.dart';
 import 'package:flutter/services.dart';
@@ -90,6 +91,12 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
   bool _procesando = false;
   CobroEstadoProceso? _lectura;
   String? _mensajeCaptura;
+
+  /// Lado reconocido por la lectura de cada imagen (id → lado).
+  final Map<String, LadoDocumento> _ladosLeidos = {};
+
+  /// Dos imágenes del mismo lado: se marcan y no se puede continuar hasta quitar una.
+  ({LadoDocumento lado, Set<String> docs})? _ladoRepetido;
   Uint8List? _avatar;
   String? _avatarDe;
 
@@ -310,36 +317,51 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
       ],
     );
     if (opcion == null) return;
-    // Lado provisional: el primero que falte. La lectura lo corrige (frente o reverso).
+    // Lado provisional: los que falten, en orden. La lectura lo corrige (frente o reverso).
     final faltan = _faltantes(cfg);
     final tipo = faltan.firstOrNull ?? cfg.documentosOpcionales.lastOrNull ?? cfg.tiposDocumento.first;
     final esIdentidad = tipo.startsWith('cedula');
+    final faltanIdentidad = faltan.where((t) => t.startsWith('cedula')).toList();
+    // De la galería, hasta las que falten del documento (2 con cédula, 1 con DIMEX).
+    final maximo = esIdentidad ? math.max(1, faltanIdentidad.length) : 1;
     final camara = opcion == 'camara';
     setState(() => _mensajeCaptura = null);
     try {
       while (mounted) {
-        final captura = camara ? await _fuente.tomarFoto() : await _fuente.elegirImagen();
-        if (captura == null || !mounted) return;
+        final capturas = camara ? [?await _fuente.tomarFoto()] : await _fuente.elegirImagenes(maximo);
+        if (capturas.isEmpty || !mounted) return;
         if (!esIdentidad) {
-          await _guardarImagen(cfg, captura, tipo, await procesarImagen(captura.bytes));
+          await _guardarImagen(cfg, capturas.first, tipo, await procesarImagen(capturas.first.bytes));
           return;
         }
         // 1. Preparar: recorte, perspectiva y orientación por contenido. La original no se guarda.
         setState(() => _procesando = true);
-        DocumentoPreparado? preparada;
+        final preparadas = <DocumentoPreparado?>[];
         try {
-          preparada = await _preparador.preparar(captura.bytes);
-        } on DocumentoNoDetectado {
-          preparada = null;
+          for (final c in capturas) {
+            try {
+              preparadas.add(await _preparador.preparar(c.bytes));
+            } on DocumentoNoDetectado {
+              preparadas.add(null);
+            }
+          }
         } finally {
           if (mounted) setState(() => _procesando = false);
         }
         if (!mounted) return;
-        // 2. Previsualizar: sin documento detectado no se puede usar.
-        final decision = await mostrarVistaPrevia(context, imagen: preparada?.jpeg, camara: camara);
+        // 2. Previsualizar: si en alguna no se detectó el documento, no se puede usar.
+        final decision = await mostrarVistaPrevia(
+          context,
+          imagenes: [for (final p in preparadas) p?.jpeg],
+          camara: camara,
+        );
         if (decision == DecisionVistaPrevia.repetir) continue;
-        if (decision == null || preparada == null || !mounted) return;
-        await _analizarYGuardar(cfg, captura, tipo, preparada);
+        if (decision == null || preparadas.contains(null) || !mounted) return;
+        for (var i = 0; i < capturas.length; i++) {
+          final provisional = i < faltanIdentidad.length ? faltanIdentidad[i] : tipo;
+          await _analizarYGuardar(cfg, capturas[i], provisional, preparadas[i]!);
+          if (!mounted) return;
+        }
         return;
       }
     } on ImagenInvalida {
@@ -407,16 +429,27 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     final imagen = await procesarImagen(preparada.jpeg);
     final lado = leido?.lado;
     final tipoLeido = lado == null ? tipo : 'cedula_${lado.name}';
-    final tipoFinal = cfg.tiposDocumento.contains(tipoLeido) ? tipoLeido : tipo;
-    if (tipoFinal != tipo) {
-      // Si ese lado ya lo tenía otra imagen (se asignó sin poder leerla), se intercambian.
-      final otro = _docs.where((d) => d.id != id && d.tipo == tipoFinal).firstOrNull;
-      if (otro != null) {
-        final o = otro.conTipo(tipo);
+    var tipoFinal = cfg.tiposDocumento.contains(tipoLeido) ? tipoLeido : tipo;
+    final otro = _docs.where((d) => d.id != id && d.tipo == tipoFinal).firstOrNull;
+    if (otro != null) {
+      // El lado que no tiene ninguna otra imagen.
+      final libre = cfg
+              .requeridos(_tipoId(cfg))
+              .where((t) => t.startsWith('cedula') && t != tipoFinal && !_docs.any((d) => d.id != id && d.tipo == t))
+              .firstOrNull ??
+          tipo;
+      if (lado != null && _ladosLeidos[otro.id] == lado) {
+        // Las dos son del mismo lado: se avisa y se marcan las dos; la nueva queda en el que falta.
+        tipoFinal = libre;
+        setState(() => _ladoRepetido = (lado: lado, docs: {otro.id, id}));
+      } else {
+        // Ese lado lo tenía otra imagen que no se pudo leer: pasa al que queda.
+        final o = otro.conTipo(tipoFinal == tipo ? libre : tipo);
         await _almacen?.guardarDocumento(o);
         _docs = [for (final d in _docs) d.id == o.id ? o : d];
       }
     }
+    if (lado != null) _ladosLeidos[id] = lado;
     final doc = _nuevoDocumento(captura, tipoFinal, imagen, await gps, id: id, confianza: leido?.confianza);
     await _guardarBorrador();
     await _almacen?.guardarDocumento(doc);
@@ -492,7 +525,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
       if (_lectura != CobroEstadoProceso.correcto) _desplegado = true;
     });
     if (cedulaCambio) _verificarCliente();
-    return (confianza: lectura.confianza, lado: resultado.lado);
+    return (confianza: lectura.confianza, lado: ladoPorContenido(lectura, resultado));
   }
 
   /// Muestra la imagen completa (en este módulo solo hay imágenes del documento de identidad).
@@ -525,6 +558,8 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     await _almacen?.quitarDocumento(d.id);
     setState(() {
       _docs = _docs.where((x) => x.id != d.id).toList();
+      _ladosLeidos.remove(d.id);
+      if (_ladoRepetido?.docs.contains(d.id) ?? false) _ladoRepetido = null;
       if (_avatarDe == d.id) {
         _avatar = null;
         _avatarDe = null;
@@ -659,6 +694,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     final fecha = _fechaIso;
     return !_procesando &&
         _faltantes(cfg).isEmpty &&
+        _ladoRepetido == null &&
         identificacionValida(_cedula.text, pais: cfg.paisDocumento, tipo: _tipoId(cfg)) &&
         !_esCliente &&
         !_verificandoCedula &&
@@ -713,6 +749,14 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     final falta = faltan.isEmpty ? null : TextosSolicitud.faltan(faltan.map(TextosSolicitud.tipo).toList());
     if (_mensajeCaptura != null) {
       return CobroEstadoLectura(estado: CobroEstadoProceso.fallido, titulo: _mensajeCaptura!, subtitulo: falta);
+    }
+    final repetido = _ladoRepetido;
+    if (repetido != null) {
+      return CobroEstadoLectura(
+        estado: CobroEstadoProceso.fallido,
+        titulo: TextosSolicitud.ladoRepetido(TextosSolicitud.ladosNombre[repetido.lado.name]!),
+        subtitulo: TextosSolicitud.reemplazaUna,
+      );
     }
     final estado = _lectura ?? (_procesando ? CobroEstadoProceso.procesando : null);
     if (estado == null) return null;
@@ -810,6 +854,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
                 etiquetaQuitar: TextosSolicitud.quitarImagen(TextosSolicitud.tipoCorto(d.tipo)),
                 alTocar: d.contenido == null && d.miniatura == null ? null : () => _verImagen(d),
                 alQuitar: _procesando ? null : () => _quitar(d),
+                marcada: _ladoRepetido?.docs.contains(d.id) ?? false,
               ),
           ],
           estado: _estadoLectura(cfg),

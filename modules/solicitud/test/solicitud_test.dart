@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:cobro_core/cobro_core.dart';
@@ -25,13 +26,23 @@ Uint8List jpegConExif({int ancho = 3000, int alto = 2000}) {
 }
 
 class FuenteFalsa implements FuenteCaptura {
+  FuenteFalsa({this.porVez = 1});
+
+  /// Cuántas imágenes "elige" el usuario cada vez (sin pasar del máximo).
+  final int porVez;
+  final maximos = <int>[];
   @override
   bool get puedeUsarCamara => false;
   @override
   Future<Captura?> tomarFoto() async => null;
   @override
-  Future<Captura?> elegirImagen() async =>
-      Captura(bytes: jpegConExif(ancho: 400, alto: 300), origen: 'galeria', capturadoAt: DateTime.utc(2026, 12, 1));
+  Future<List<Captura>> elegirImagenes(int maximo) async {
+    maximos.add(maximo);
+    return [
+      for (var i = 0; i < porVez && i < maximo; i++)
+        Captura(bytes: jpegConExif(ancho: 400, alto: 300), origen: 'galeria', capturadoAt: DateTime.utc(2026, 12, 1)),
+    ];
+  }
 }
 
 /// Prepara sin OpenCV: una imagen nueva sin metadatos (la original nunca llega al lector).
@@ -47,22 +58,38 @@ class PreparadorFalso implements PreparadorDocumento {
   }
 }
 
+/// Reverso del espécimen: la MRZ lo delata.
+const reversoFalso = LecturaDocumento(
+  lineas: [
+    LineaOcr('REPUBLICA DE PRUEBA', 0.9),
+    LineaOcr('NUMERO 1.234.567.890', 0.95),
+    LineaOcr('I<UTOD231458907<<<<<<<<<<<<<<<', 0.9),
+    LineaOcr('7408122F1204159UTO<<<<<<<<<<<6', 0.9),
+    LineaOcr('ERIKSSON<<ANNA<MARIA<<<<<<<<<<', 0.9),
+  ],
+  confianza: 0.9,
+  rostro: RectanguloRostro(20, 10, 30, 30),
+);
+
+/// Frente del espécimen: rostro y texto, sin MRZ ni códigos.
+const frenteFalso = LecturaDocumento(
+  lineas: [
+    LineaOcr('REPUBLICA DE PRUEBA', 0.9),
+    LineaOcr('NUMERO 1.234.567.890', 0.95),
+  ],
+  confianza: 0.9,
+  rostro: RectanguloRostro(20, 10, 30, 30),
+);
+
+/// Devuelve [lecturas] en orden (y la última de ahí en adelante).
 class LectorFalso implements LectorDocumento {
+  LectorFalso({this.lecturas = const [reversoFalso, frenteFalso]});
+  final List<LecturaDocumento> lecturas;
   final leidas = <Uint8List>[];
   @override
   Future<LecturaDocumento> leer(Uint8List jpeg) async {
     leidas.add(jpeg);
-    return const LecturaDocumento(
-        lineas: [
-          LineaOcr('REPUBLICA DE PRUEBA', 0.9),
-          LineaOcr('NUMERO 1.234.567.890', 0.95),
-          LineaOcr('I<UTOD231458907<<<<<<<<<<<<<<<', 0.9),
-          LineaOcr('7408122F1204159UTO<<<<<<<<<<<6', 0.9),
-          LineaOcr('ERIKSSON<<ANNA<MARIA<<<<<<<<<<', 0.9),
-        ],
-        confianza: 0.9,
-        rostro: RectanguloRostro(20, 10, 30, 30),
-      );
+    return lecturas[math.min(leidas.length, lecturas.length) - 1];
   }
 }
 
@@ -409,7 +436,7 @@ void main() {
         }
       });
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('vista.imagen')), findsOneWidget);
+      expect(find.byKey(const Key('vista.imagen.0')), findsOneWidget);
       await tester.tap(find.byKey(const Key('vista.usar')));
       await tester.runAsync(() async {
         await tester.pump();
@@ -442,7 +469,7 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.person_rounded), findsNothing);
-    // La segunda imagen también se lee como reverso: ese lado ya estaba, se intercambian.
+    // La segunda imagen se lee como frente (rostro y texto, sin MRZ).
     await agregar('Frente');
     expect(find.text('Frente'), findsOneWidget);
     expect(find.text('Reverso'), findsOneWidget);
@@ -570,5 +597,86 @@ void main() {
     await tester.pumpAndSettle();
     expect(lector.leidas, isEmpty);
     expect(find.byType(CobroMiniaturaCarga), findsNothing);
+  });
+
+  Future<void> abrir(WidgetTester tester, {required FuenteFalsa fuente, required LectorFalso lector}) async {
+    tester.view.physicalSize = const Size(1200, 4200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        buildConfigProvider.overrideWithValue(const BuildConfig(
+          serverUrl: 'https://api.prueba.test',
+          tenantSlug: 'demo',
+          appName: 'Cobro',
+          logoAsset: 'x.png',
+          moneda: Moneda(codigo: 'COP', decimales: 0),
+        )),
+        sesionProvider.overrideWithValue(const Sesion(
+          usuarioId: 'u1',
+          usuario: 'ana',
+          nombre: 'Ana',
+          rol: 'analista',
+          permisos: {'solicitud.crear'},
+          tenant: 'demo',
+          modulos: ['clientes', 'solicitud'],
+          configModulos: {'solicitud': configSolicitud},
+        )),
+        registroModulosProvider.overrideWithValue(RegistroModulos.crear([ModuloClientesFalso(), SolicitudModule()])),
+        servicioSolicitudesProvider.overrideWithValue(null),
+      ],
+      child: MaterialApp(
+        theme: construirTemaCobro(),
+        home: PantallaNuevaSolicitud(fuente: fuente, lector: lector, preparador: PreparadorFalso()),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel(TextosSolicitud.agregarDocumento).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(TextosSolicitud.elegirImagen).last);
+    await tester.runAsync(() async {
+      for (var i = 0; i < 50 && find.byKey(const Key('vista.usar')).evaluate().isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await tester.pump();
+      }
+    });
+    await tester.pumpAndSettle();
+    // Las dos fotos en una sola vista previa.
+    expect(find.byKey(const Key('vista.imagen.0')), findsOneWidget);
+    expect(find.byKey(const Key('vista.imagen.1')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('vista.usar')));
+    await tester.runAsync(() async {
+      bool listo() =>
+          find.byType(CobroMiniaturaCarga).evaluate().length == 2 &&
+          tester.widget<CobroZonaCarga>(find.byType(CobroZonaCarga)).alAgregar != null;
+      for (var i = 0; i < 100 && !listo(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await tester.pump();
+      }
+    });
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('galería: dos imágenes a la vez, cada una a su lado por el contenido', (tester) async {
+    final fuente = FuenteFalsa(porVez: 2);
+    // La primera es el reverso (MRZ) y la segunda el frente: quedan al revés de lo provisional.
+    await abrir(tester, fuente: fuente, lector: LectorFalso(lecturas: const [reversoFalso, frenteFalso]));
+    expect(fuente.maximos, [2]);
+    expect(find.text('Frente'), findsOneWidget);
+    expect(find.text('Reverso'), findsOneWidget);
+    expect(find.textContaining('Las dos imágenes'), findsNothing);
+    final marcadas = tester.widgetList<CobroMiniaturaCarga>(find.byType(CobroMiniaturaCarga)).where((m) => m.marcada);
+    expect(marcadas, isEmpty);
+  });
+
+  testWidgets('galería: dos imágenes del mismo lado se marcan hasta quitar una', (tester) async {
+    await abrir(tester, fuente: FuenteFalsa(porVez: 2), lector: LectorFalso(lecturas: const [reversoFalso, reversoFalso]));
+    expect(find.text(TextosSolicitud.ladoRepetido('reverso')), findsOneWidget);
+    expect(find.text(TextosSolicitud.reemplazaUna), findsOneWidget);
+    expect(tester.widgetList<CobroMiniaturaCarga>(find.byType(CobroMiniaturaCarga)).every((m) => m.marcada), isTrue);
+    await tester.tap(find.bySemanticsLabel(TextosSolicitud.quitarImagen('Frente')));
+    await tester.pumpAndSettle();
+    expect(find.text(TextosSolicitud.ladoRepetido('reverso')), findsNothing);
+    expect(tester.widget<CobroMiniaturaCarga>(find.byType(CobroMiniaturaCarga)).marcada, isFalse);
   });
 }

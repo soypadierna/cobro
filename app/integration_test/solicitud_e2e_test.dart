@@ -30,19 +30,22 @@ const _contrasena = String.fromEnvironment('E2E_CONTRASENA');
 const _imagenes = String.fromEnvironment('E2E_IMAGENES');
 const _capturas = String.fromEnvironment('E2E_CAPTURAS');
 
-/// Entrega los especímenes en orden (frente, reverso) como si se eligieran de archivo.
+/// Entrega los dos especímenes a la vez, el reverso primero (el lado lo decide la lectura), como
+/// si se eligieran de archivo.
 class _FuenteArchivos implements FuenteCaptura {
-  var _i = 0;
   @override
   bool get puedeUsarCamara => false;
   @override
   Future<Captura?> tomarFoto() async => null;
   @override
-  Future<Captura?> elegirImagen() async {
-    final nombre = ['especimen_frente_rostro.jpg', 'especimen_reverso.jpg'][_i++ % 2];
-    final bytes = await File('$_imagenes${Platform.pathSeparator}$nombre').readAsBytes();
-    return Captura(bytes: bytes, origen: 'galeria', capturadoAt: DateTime.now().toUtc());
-  }
+  Future<List<Captura>> elegirImagenes(int maximo) async => [
+        for (final nombre in ['especimen_reverso.jpg', 'especimen_frente_rostro.jpg'].take(maximo))
+          Captura(
+            bytes: await File('$_imagenes${Platform.pathSeparator}$nombre').readAsBytes(),
+            origen: 'galeria',
+            capturadoAt: DateTime.now().toUtc(),
+          ),
+      ];
 }
 
 final _raiz = GlobalKey();
@@ -126,28 +129,26 @@ void main() {
 
     // La pantalla es una hoja: la lista de solicitudes sigue debajo, con su propio Scrollable.
     final scroll = find.descendant(of: find.byType(PantallaNuevaSolicitud), matching: find.byType(Scrollable)).first;
-    for (final n in [1, 2]) {
-      await tester.tap(find.byTooltip(TextosSolicitud.agregarDocumento).first);
-      await _esperar(tester, find.text(TextosSolicitud.elegirImagen));
-      await tester.tap(find.text(TextosSolicitud.elegirImagen).last);
-      // Preparación (recorte y orientación) y vista previa: se usa la foto preparada.
-      await _esperar(tester, find.byKey(const Key('vista.usar')));
-      if (n == 1) await _captura(tester, '${_plataforma}_vista_previa');
-      await tester.tap(find.byKey(const Key('vista.usar')));
-      // La etiqueta (frente/reverso) la corrige la lectura: se espera la miniatura n.
-      for (var j = 0; j < 120 && find.byType(CobroMiniaturaCarga).evaluate().length < n; j++) {
-        await tester.pump(const Duration(milliseconds: 250));
-      }
-      expect(find.byType(CobroMiniaturaCarga), findsNWidgets(n));
-      // Lectura, compresión y guardado: el "+" vuelve a estar activo (o desaparece: documento completo).
-      bool listo() {
-        final zona = find.byType(CobroZonaCarga);
-        return zona.evaluate().isNotEmpty && tester.widget<CobroZonaCarga>(zona).alAgregar != null;
-      }
-      for (var j = 0; j < 120 && !listo(); j++) {
-        await tester.pump(const Duration(milliseconds: 500));
-      }
+    // Galería: las dos imágenes a la vez, una sola vista previa con las dos fotos preparadas.
+    await tester.tap(find.byTooltip(TextosSolicitud.agregarDocumento).first);
+    await _esperar(tester, find.text(TextosSolicitud.elegirImagen));
+    await tester.tap(find.text(TextosSolicitud.elegirImagen).last);
+    await _esperar(tester, find.byKey(const Key('vista.usar')));
+    expect(find.byKey(const Key('vista.imagen.1')), findsOneWidget);
+    await _captura(tester, '${_plataforma}_vista_previa');
+    await tester.tap(find.byKey(const Key('vista.usar')));
+    // Lectura, compresión y guardado de las dos (el "+" desaparece con el documento completo).
+    bool listo() =>
+        find.byType(CobroMiniaturaCarga).evaluate().length == 2 &&
+        find.byTooltip(TextosSolicitud.agregarDocumento).evaluate().isEmpty &&
+        find.text(TextosSolicitud.leyendo).evaluate().isEmpty;
+    for (var j = 0; j < 240 && !listo(); j++) {
+      await tester.pump(const Duration(milliseconds: 500));
     }
+    expect(find.byType(CobroMiniaturaCarga), findsNWidgets(2));
+    // Cada una a su lado por el contenido (el reverso tiene MRZ).
+    expect(find.text('Frente'), findsOneWidget);
+    expect(find.text('Reverso'), findsOneWidget);
     await _esperar(tester, find.byKey(const Key('solicitud.datos')));
     await _captura(tester, '${_plataforma}_leido');
     // Documento completo (cédula: frente y reverso): ya no hay botón "+".
