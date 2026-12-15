@@ -98,6 +98,7 @@ Online, un fallo responde 422 con un `codigo`. Por sync (offline), la solicitud 
 | GET | `/solicitudes/:id` | ver_propias o ver_todas | detalle con cédula descifrada; lectura auditada |
 | GET | `/documentos/:id/contenido` | ver_propias o ver_todas | imagen, `no-store`; descarga auditada |
 | POST | `/ocr` | crear o corregir | proxy al servicio interno `ocr` (Tesseract `spa` en tres pasadas + zxing + rostro), espera hasta 45 s |
+| POST | `/cedula-activa` | crear o corregir | `{cedula, excluir?}` en el cuerpo → `{activa}`: solo sí o no (mismo criterio que `solicitud_duplicada`, sin datos de la otra) |
 | POST | `/preparar` | crear o corregir | proxy a `ocr` `POST /preparar`: `{detectado, metodo, rotacion, imagen}` (JPEG base64 recortado y orientado); 422 `documento_no_detectado` (ADR-021) |
 
 Nada sensible en URLs: la cédula va en el cuerpo. Ver solicitudes ajenas sin `ver_todas` responde 404.
@@ -105,7 +106,12 @@ Nada sensible en URLs: la cédula va en el cuerpo. Ver solicitudes ajenas sin `v
 ## 7. UI
 
 - `/solicitudes`: "Solicitudes", la lista propia con su estado. Sincroniza al abrir.
-- `/solicitudes/nueva` y `/solicitudes/:id/corregir`: pantalla "Nueva solicitud" (ruta normal con "volver"; solo cliente nuevo, ADR-018). Selectores, fiador, nota, fecha y visor son modales de core (ADR-020). Capturas en `docs/capturas/{android,windows}_{sin_imagenes,vista_previa,cargado,visor,fecha,desplegado,enviada}.png` (espécimen ficticio):
+- `/solicitudes/nueva` y `/solicitudes/:id/corregir`: pantalla "Nueva solicitud" (ruta normal con "volver"; solo cliente nuevo, ADR-018). Selectores, fiador, nota, fecha y visor son modales de core (ADR-020). Capturas en `docs/capturas/{android,windows}_{sin_imagenes,vista_previa,analisis,cargado,visor,fecha,paso1,paso2,enviada}.png` (espécimen ficticio).
+- **Dos pasos**, con "Paso 1 de 2" discreto bajo el título. El borrador (cifrado, sin conexión) se guarda al cambiar de paso y al salir.
+  - **Paso 1 — Identidad:** documentos, preparación, análisis y datos. Aquí se resuelven los bloqueos: ya es cliente, otra solicitud activa con la misma cédula ("Esta cédula ya tiene una solicitud en curso"; se consulta a `/cedula-activa` y a las pendientes de envío del equipo), documentos que no coinciden y lectura fallida (se corrige escribiendo los datos). "Continuar" se habilita solo con la identidad validada (documento completo y sin problemas, datos válidos y revisados). Una lectura dudosa ya revisada se muestra como "Datos revisados".
+  - **Paso 2 — Crédito:** encabezado compacto y fijo (avatar, nombre y documento; se corrige volviendo al paso 1), teléfono, monto, método, fiador, nota, consentimiento y "Enviar a revisión". "Volver" (y el botón atrás del sistema) regresa al paso 1 sin perder nada.
+
+Paso 1, en detalle:
   - **Zona de carga:** vacía ("Subir imágenes · Cédula por ambos lados") o con miniaturas en fila horizontal. El título es el tipo de identificación (Cédula / DIMEX). Tocar una miniatura muestra la imagen; la X la quita. El "+" desaparece cuando el documento está completo y no hay opcionales.
   - **Galería:** se eligen hasta 2 imágenes a la vez (o las que falten del documento) y se previsualizan juntas.
   - **Lado de cada imagen** por su contenido: con código de barras o MRZ es el reverso; con rostro y texto (o las etiquetas del frente), el frente. Si ese lado lo tenía otra imagen sin leer, se intercambian. Si las dos son del mismo lado: "Las dos imágenes son del frente" (o "del reverso"), ambas miniaturas marcadas y no se puede continuar hasta quitar una.
@@ -113,7 +119,9 @@ Nada sensible en URLs: la cédula va en el cuerpo. Ver solicitudes ajenas sin `v
   - **Frente y reverso de documentos distintos** (número o tipo diferentes): lectura fallida "Las imágenes no son del mismo documento", las dos miniaturas marcadas y no se puede continuar hasta quitar una. El servidor lo repite al recibir.
   - **Tipo de documento automático** (sin selector): lo reconoce la lectura de cualquiera de las imágenes. Si la config admite más de un tipo y ninguna imagen lo dice: lectura fallida "No reconocimos el documento, toma la foto de nuevo", la imagen marcada y no se puede continuar.
   - **Tarjeta del solicitante:** avatar con el rostro recortado del carnet (o ícono), nombre en una línea (se desvanece solo si no cabe) y debajo tipo y número, `Cédula · 1 1234 0567` / `DIMEX · 1558 1234 5678`. El formato lo define el extractor de cada país (CR cédula `X XXXX XXXX`, DIMEX de a 4 desde la izquierda; CO de a miles `1 234 567 890`). Plegada por defecto; se despliega sola si la lectura no es correcta. Desplegada: nombres/apellidos, número (con error si no tiene el formato) y nacimiento (hoja con ruedas). Un dato dudoso queda resaltado hasta que el usuario lo toca y sale del campo.
-  - Si la cédula ya es cliente: "Esta cédula ya está registrada como cliente" y no se puede enviar.
+  - Si la cédula ya es cliente: "Esta cédula ya está registrada como cliente" y no se puede continuar.
+
+Paso 2, en detalle:
   - **Teléfono** obligatorio: bandera + prefijo (CO/CR, por defecto `pais_telefono`), formato mientras se escribe.
   - Monto con el símbolo de la moneda; el rango solo aparece como error si queda fuera. Filas Método, Fiador (hoja; bloqueado con el motivo si no es apto) y Nota (≤ 500, hoja).
   - Todos los campos usan el mismo estilo (`CobroCajaCampo`: etiqueta pequeña arriba, valor debajo, error dentro).
@@ -190,7 +198,7 @@ docker exec -i cobro-ocr-1 python3 -c "import sys,urllib.request as u; print(u.u
 
 ### E2E (solo desarrollo)
 
-`app/integration_test/solicitud_e2e_test.dart` corre la app real contra la API local con el usuario `e2e` (`DEV_E2E_PASSWORD` en `infra/.env`): login, menú, las dos imágenes elegidas a la vez desde archivo (sin el diálogo nativo), vista previa de las dos fotos preparadas, cada una a su lado por la lectura (espera cada miniatura), visor de imagen, sin "+" con el documento completo, corrección de datos con una cédula CR nueva al azar, fecha en la hoja de ruedas, teléfono +506, monto en colones, método, consentimiento y envío (espera el aviso y que la hoja se cierre). Guarda las capturas `<plataforma>_{login,inicio,sin_imagenes,vista_previa,analisis,leido,visor,cargado,fecha,desplegado,enviada}.png` (y `fallo.png` si algo no aparece). Las imágenes son `especimen_frente_rostro.jpg` (espécimen ICAO ficticio con un rostro, rotulado "CEDULA DE IDENTIDAD" para que se reconozca el tipo) y `especimen_reverso.jpg`. Requiere el build `clients/dev/demo.yaml` (API en `http://localhost:3000`).
+`app/integration_test/solicitud_e2e_test.dart` corre la app real contra la API local con el usuario `e2e` (`DEV_E2E_PASSWORD` en `infra/.env`): login, menú, las dos imágenes elegidas a la vez desde archivo (sin el diálogo nativo), vista previa de las dos fotos preparadas, cada una a su lado por la lectura (espera cada miniatura), visor de imagen, sin "+" con el documento completo, corrección de datos con una cédula CR nueva al azar, fecha en la hoja de ruedas, teléfono +506, monto en colones, método, consentimiento y envío (espera el aviso y que la hoja se cierre). Guarda las capturas `<plataforma>_{login,inicio,sin_imagenes,vista_previa,analisis,leido,visor,cargado,fecha,paso1,paso2,enviada}.png` (y `fallo.png` si algo no aparece). Las imágenes son `especimen_frente_rostro.jpg` (espécimen ICAO ficticio con un rostro, rotulado "CEDULA DE IDENTIDAD" para que se reconozca el tipo) y `especimen_reverso.jpg`. Requiere el build `clients/dev/demo.yaml` (API en `http://localhost:3000`).
 
 **Windows** (lectura del servidor). El tool de Flutter busca `cobro.exe`:
 

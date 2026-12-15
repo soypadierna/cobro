@@ -560,14 +560,15 @@ class CobroTextoDesvanecido extends StatelessWidget {
 
 /// Contenedor con los datos de una persona: avatar, nombre (una línea, se desvanece si no cabe),
 /// un detalle (p. ej. la cédula) y un botón para plegar/desplegar [hijos].
+/// Sin [alAlternar] es un encabezado fijo, solo lectura (sin botón ni [hijos]).
 class CobroTarjetaPersona extends StatelessWidget {
   const CobroTarjetaPersona({
     super.key,
     required this.nombre,
-    required this.desplegado,
-    required this.alAlternar,
-    required this.etiquetaDesplegar,
-    required this.etiquetaPlegar,
+    this.desplegado = false,
+    this.alAlternar,
+    this.etiquetaDesplegar = '',
+    this.etiquetaPlegar = '',
     this.nombreVacio = false,
     this.detalle,
     this.avatar,
@@ -581,7 +582,7 @@ class CobroTarjetaPersona extends StatelessWidget {
   final String? detalle;
   final ImageProvider? avatar;
   final bool desplegado;
-  final VoidCallback alAlternar;
+  final VoidCallback? alAlternar;
   final String etiquetaDesplegar;
   final String etiquetaPlegar;
   final List<Widget> hijos;
@@ -618,16 +619,18 @@ class CobroTarjetaPersona extends StatelessWidget {
                   ],
                 ),
               ),
-              SizedBox(width: t.espacios.s),
-              CobroBotonCircular(
-                forma: desplegado ? CobroForma.chevronArriba : CobroForma.chevronAbajo,
-                etiqueta: desplegado ? etiquetaPlegar : etiquetaDesplegar,
-                alPresionar: alAlternar,
-                fondo: false,
-              ),
+              if (alAlternar != null) ...[
+                SizedBox(width: t.espacios.s),
+                CobroBotonCircular(
+                  forma: desplegado ? CobroForma.chevronArriba : CobroForma.chevronAbajo,
+                  etiqueta: desplegado ? etiquetaPlegar : etiquetaDesplegar,
+                  alPresionar: alAlternar,
+                  fondo: false,
+                ),
+              ],
             ],
           ),
-          if (desplegado)
+          if (desplegado && alAlternar != null)
             for (final h in hijos) ...[SizedBox(height: t.espacios.sm), h],
         ],
       ),

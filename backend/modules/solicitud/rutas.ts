@@ -10,6 +10,10 @@ const VER_PROPIAS = 'solicitud.ver_propias';
 const VER_TODAS = 'solicitud.ver_todas';
 
 const esquemaId = z.object({ id: z.uuid() });
+const esquemaCedulaActiva = z.object({
+  cedula: esquemaEnvio.shape.cedula,
+  excluir: z.uuid().nullable().default(null),
+});
 const esquemaLista = z.object({
   estado: z.enum(ESTADOS as [string, ...string[]]).optional(),
   limite: z.coerce.number().int().min(1).max(200).default(50),
@@ -63,6 +67,15 @@ export function rutasSolicitud(app: FastifyInstance, ctx: ModuleContext, servici
       throw e;
     }
   }
+
+  /**
+   * Paso 1 de "Nueva solicitud": ¿la cédula ya tiene una solicitud activa? La cédula va en el
+   * cuerpo (nunca en la URL). Responde solo sí o no, como el rechazo `solicitud_duplicada`.
+   */
+  app.post('/cedula-activa', { preHandler: ctx.requierePermiso([CREAR, CORREGIR]) }, async (req) => {
+    const { cedula, excluir } = parsear(esquemaCedulaActiva, req.body);
+    return ctx.conTransaccion(req, async (db) => ({ activa: await servicio.cedulaActiva(db, cedula, excluir) }));
+  });
 
   app.post('/solicitudes', { preHandler: ctx.requierePermiso(CREAR) }, async (req, reply) => {
     const d = parsear(esquemaEnvio, req.body);

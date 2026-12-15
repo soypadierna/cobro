@@ -49,6 +49,9 @@ abstract final class TextosSolicitud {
   static const errorPreparar = 'No se pudo preparar la foto. Revisa la conexión e intenta de nuevo.';
   static const quitar = 'Quitar';
   static const leyendo = 'Leyendo…';
+  static String pasoDe(int paso, int total) => 'Paso $paso de $total';
+  static const continuar = 'Continuar';
+  static const solicitudActiva = 'Esta cédula ya tiene una solicitud en curso';
   // Pasos reales del análisis (P6): se muestran mientras ocurren, sin tiempos inventados.
   static const detectandoDocumento = 'Detectando documento…';
   static const leyendoCodigo = 'Leyendo código de barras…';
@@ -59,6 +62,7 @@ abstract final class TextosSolicitud {
   static const verificandoCoincidencias = 'Verificando coincidencias…';
   static const lecturaCorrecta = 'Lectura correcta';
   static const lecturaDudosa = 'Lectura dudosa';
+  static const datosRevisados = 'Datos revisados';
   static const lecturaFallida = 'No se pudo leer';
   static const escribeDatos = 'Escribe los datos a mano o toma otra foto';
   static const confirmaDatos = 'Confirma que coinciden con la cédula';

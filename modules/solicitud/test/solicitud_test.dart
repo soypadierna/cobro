@@ -426,13 +426,24 @@ void main() {
       ],
       child: MaterialApp(
         theme: construirTemaCobro(),
-        home: PantallaNuevaSolicitud(fuente: FuenteFalsa(), lector: lector, preparador: preparador),
+        home: PantallaNuevaSolicitud(
+          fuente: FuenteFalsa(),
+          lector: lector,
+          preparador: preparador,
+          // Simula otra solicitud en curso con esta cédula.
+          cedulaActiva: (cedula, {required propia}) async => cedula == '1999999999',
+        ),
       ),
     ));
     await tester.pumpAndSettle();
-    FilledButton boton() => tester.widget<FilledButton>(
-        find.descendant(of: find.byKey(const Key('solicitud.enviar')), matching: find.byType(FilledButton)));
-    expect(boton().onPressed, isNull);
+    FilledButton botonDe(String k) =>
+        tester.widget<FilledButton>(find.descendant(of: find.byKey(Key(k)), matching: find.byType(FilledButton)));
+    FilledButton boton() => botonDe('solicitud.enviar');
+    FilledButton continuar() => botonDe('solicitud.continuar');
+    // Paso 1 de 2: solo la identidad; "Continuar" bloqueado hasta validarla.
+    expect(find.text(TextosSolicitud.pasoDe(1, 2)), findsOneWidget);
+    expect(find.byKey(const Key('solicitud.telefono')), findsNothing);
+    expect(continuar().onPressed, isNull);
 
     Future<void> agregar(String etiqueta) async {
       await tester.tap(find.bySemanticsLabel(TextosSolicitud.agregarDocumento).first);
@@ -499,6 +510,50 @@ void main() {
         tester.widget<TextField>(find.descendant(of: find.byKey(Key(k)), matching: find.byType(TextField)));
     Finder campoF(String k) => find.descendant(of: find.byKey(Key(k)), matching: find.byType(TextField));
 
+    // Falta confirmar la cédula dudosa.
+    expect(continuar().onPressed, isNull);
+    await tester.showKeyboard(campoF('solicitud.cedula'));
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(continuar().onPressed, isNotNull);
+    expect(find.text(TextosSolicitud.datosRevisados), findsOneWidget);
+    expect(find.text(TextosSolicitud.lecturaDudosa), findsNothing);
+
+    // Solo cliente nuevo: una cédula que ya es cliente bloquea el paso 1.
+    await tester.enterText(campoF('solicitud.cedula'), '1000000001');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.text(TextosSolicitud.yaEsCliente), findsOneWidget);
+    expect(continuar().onPressed, isNull);
+    await tester.enterText(campoF('solicitud.cedula'), '1234567890');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.text(TextosSolicitud.yaEsCliente), findsNothing);
+    expect(continuar().onPressed, isNotNull);
+    // Otra solicitud activa con la misma cédula: tampoco se continúa.
+    await tester.enterText(campoF('solicitud.cedula'), '1999999999');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.text(TextosSolicitud.solicitudActiva), findsOneWidget);
+    expect(continuar().onPressed, isNull);
+    await tester.enterText(campoF('solicitud.cedula'), '1234567890');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.text(TextosSolicitud.solicitudActiva), findsNothing);
+    expect(continuar().onPressed, isNotNull);
+
+    // Paso 2 de 2: encabezado fijo con la identidad, y los datos del crédito.
+    await tester.tap(find.byKey(const Key('solicitud.continuar')));
+    await tester.pumpAndSettle();
+    expect(find.text(TextosSolicitud.pasoDe(2, 2)), findsOneWidget);
+    expect(find.byKey(const Key('solicitud.documentos')), findsNothing);
+    final resumen = find.byKey(const Key('solicitud.resumen'));
+    expect(find.descendant(of: resumen, matching: find.text('ANNA MARIA ERIKSSON')), findsOneWidget);
+    expect(find.descendant(of: resumen, matching: find.text('Cédula · 1 234 567 890')), findsOneWidget);
+    expect(find.descendant(of: resumen, matching: find.byType(TextField)), findsNothing);
+    expect(boton().onPressed, isNull);
+
     await tester.enterText(campoF('solicitud.telefono'), '3001234567');
     await tester.enterText(find.byKey(const Key('solicitud.monto')), '300000');
     await tester.pumpAndSettle();
@@ -508,13 +563,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Efectivo').last);
     await tester.pumpAndSettle();
+    expect(boton().onPressed, isNull); // falta el consentimiento
     await tester.tap(find.byKey(const Key('solicitud.consentimiento')));
-    await tester.pumpAndSettle();
-    // Falta confirmar la cédula dudosa.
-    expect(boton().onPressed, isNull);
-    await tester.showKeyboard(campoF('solicitud.cedula'));
-    FocusManager.instance.primaryFocus?.unfocus();
-    await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
     expect(boton().onPressed, isNotNull);
 
@@ -527,16 +577,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(boton().onPressed, isNotNull);
 
-    // Solo cliente nuevo: una cédula que ya es cliente bloquea el envío.
-    await tester.enterText(campoF('solicitud.cedula'), '1000000001');
-    await tester.pump(const Duration(milliseconds: 500));
+    // "Volver" regresa al paso 1 con todo lo cargado; y de nuevo al 2 con lo escrito.
+    await tester.tap(find.bySemanticsLabel(TextosCore.volver));
     await tester.pumpAndSettle();
-    expect(find.text(TextosSolicitud.yaEsCliente), findsOneWidget);
-    expect(boton().onPressed, isNull);
-    await tester.enterText(campoF('solicitud.cedula'), '1234567890');
-    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text(TextosSolicitud.pasoDe(1, 2)), findsOneWidget);
+    expect(find.byType(CobroMiniaturaCarga), findsNWidgets(2));
+    await tester.tap(find.byKey(const Key('solicitud.continuar')));
     await tester.pumpAndSettle();
-    expect(find.text(TextosSolicitud.yaEsCliente), findsNothing);
+    expect(campo('solicitud.telefono').controller!.text, '300 1234567');
     expect(boton().onPressed, isNotNull);
 
     // Fiador en mora: se ve el motivo y no se puede enviar.

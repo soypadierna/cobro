@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'almacen.dart';
+import 'formato.dart';
 
 /// Config del módulo para el cliente (llega en /me → config_modulos.solicitud).
 @immutable
@@ -111,6 +112,25 @@ class ServicioSolicitudesApp {
   final AlmacenSolicitudes almacen;
   final ClienteApi api;
   final MotorSync motor;
+
+  /// ¿Otra solicitud activa con esta [cedula]? Primero las pendientes de envío de este equipo y
+  /// luego el servidor (la cédula va en el cuerpo, nunca en la URL). null: no se pudo saber (sin
+  /// conexión); el servidor lo vuelve a validar al recibirla (`solicitud_duplicada`).
+  Future<bool?> cedulaActiva(String cedula, {required String propia}) async {
+    final limpia = cedulaLimpia(cedula);
+    final locales = await almacen.listar();
+    if (locales.any((s) => s.id != propia && s.estado == EstadoLocal.pendienteEnvio && cedulaLimpia(s.cedula) == limpia)) {
+      return true;
+    }
+    try {
+      final r = await api.post('/m/solicitud/cedula-activa', {'cedula': limpia, 'excluir': propia});
+      return r['activa'] == true;
+    } on ErrorConexion {
+      return null;
+    } on ErrorApi {
+      return null;
+    }
+  }
 
   /// Envía en línea; sin conexión, la deja en el outbox (pendiente_envio).
   /// Los errores de validación del servidor (ErrorApi 4xx) se propagan para mostrarlos.

@@ -115,6 +115,11 @@ export interface ServicioSolicitudes {
   config(db: Tx): Promise<ConfigSolicitud>;
   enviar(db: Tx, actor: Actor, d: Envio, origen: Origen): Promise<ResultadoEnvio>;
   reenviar(db: Tx, actor: Actor, id: string, d: Envio, origen: Origen): Promise<ResultadoEnvio>;
+  /**
+   * ¿Hay otra solicitud activa con esta cédula? (paso 1 de "Nueva solicitud"). [excluir]: la
+   * propia, al corregirla. Solo dice sí o no: nunca de quién es ni en qué estado.
+   */
+  cedulaActiva(db: Tx, cedula: string, excluir: string | null): Promise<boolean>;
   /** Inserta una solicitud "enviada" sin validar documentos ni reglas. Solo para pruebas. */
   insertarSinValidar(db: Tx, actor: Actor, d: Envio): Promise<string>;
   contrato: SolicitudesContract;
@@ -446,6 +451,12 @@ export function crearServicio(
   return {
     config,
     contrato,
+
+    async cedulaActiva(db, cedula, excluir) {
+      const campos = await ctx.campos(db);
+      // Mismo criterio que el envío (solicitud_duplicada); sin id propio, ninguno se excluye.
+      return (await duplicada(db, campos.indice('cedula', cedula), excluir ?? '00000000-0000-0000-0000-000000000000')) !== null;
+    },
 
     async enviar(db, actor, d, origen) {
       const previa = await db.query<FilaSolicitud>(`SELECT ${COLUMNAS} FROM solicitudes WHERE id = $1`, [d.id]);

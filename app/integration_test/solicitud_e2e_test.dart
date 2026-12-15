@@ -200,7 +200,22 @@ void main() {
     await _esperar(tester, find.byKey(const Key('hoja.listo')));
     await _captura(tester, '${_plataforma}_fecha');
     await tester.tap(find.byKey(const Key('hoja.listo')));
+    await tester.pump(const Duration(milliseconds: 600)); // verificación de cliente y solicitud activa
+    await _esperar(tester, find.text(TextosSolicitud.pasoDe(1, 2)));
+
+    // Paso 1 de 2 listo: identidad validada, "Continuar" habilitado.
+    final continuar = find.descendant(of: find.byKey(const Key('solicitud.continuar')), matching: find.byType(FilledButton));
+    for (var i = 0; i < 40 && tester.widget<FilledButton>(continuar).onPressed == null; i++) {
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    expect(tester.widget<FilledButton>(continuar).onPressed, isNotNull);
+    expect(find.text(TextosSolicitud.numeroIdentificacion('cedula')), findsOneWidget);
+    tester.state<ScrollableState>(scroll).position.jumpTo(0);
+    await _captura(tester, '${_plataforma}_paso1');
+    await tester.tap(find.byKey(const Key('solicitud.continuar')));
+    await _esperar(tester, find.text(TextosSolicitud.pasoDe(2, 2)));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('solicitud.resumen')), findsOneWidget);
 
     await escribir('solicitud.telefono', '88887777');
     await tester.scrollUntilVisible(find.byKey(const Key('solicitud.monto')), 150, scrollable: scroll);
@@ -215,12 +230,10 @@ void main() {
     await tester.tap(find.byKey(const Key('solicitud.consentimiento')));
     await tester.pump(const Duration(milliseconds: 600)); // verificación de "ya es cliente"
     await tester.pumpAndSettle();
-    // Estado 3: datos desplegados, listo para enviar.
+    // Paso 2 de 2: encabezado con la identidad, crédito completo, listo para enviar.
     tester.state<ScrollableState>(scroll).position.jumpTo(0);
-    await _captura(tester, '${_plataforma}_desplegado');
+    await _captura(tester, '${_plataforma}_paso2');
 
-    // El documento queda como cédula (el espécimen no es DIMEX) y el formulario es válido.
-    expect(find.text(TextosSolicitud.numeroIdentificacion('cedula')), findsOneWidget);
     final enviar = find.descendant(of: find.byKey(const Key('solicitud.enviar')), matching: find.byType(FilledButton));
     expect(tester.widget<FilledButton>(enviar).onPressed, isNotNull);
     await tester.tap(find.byKey(const Key('solicitud.enviar')));

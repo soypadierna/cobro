@@ -264,6 +264,23 @@ describe('módulo solicitud', () => {
     expect(r.json()).toMatchObject({ codigo: 'solicitud_duplicada' });
   });
 
+  it('paso 1: /cedula-activa dice si la cédula tiene otra solicitud activa (sin datos de ella)', async () => {
+    const cedula = cedulaNueva();
+    const activa = (payload: object, token = analista2) =>
+      app.inject({ method: 'POST', url: '/m/solicitud/cedula-activa', headers: auth(token), payload });
+    expect((await activa({ cedula })).json()).toEqual({ activa: false });
+    const d = await envioValido(analista, cedula);
+    expect((await enviar(analista, d)).statusCode).toBe(201);
+    // Otro analista, con otro formato: sí; la propia solicitud al corregirla: no.
+    const conPuntos = cedula.replace(/(\d)(?=(\d{3})+$)/g, '$1.');
+    expect((await activa({ cedula: conPuntos })).json()).toEqual({ activa: true });
+    expect((await activa({ cedula, excluir: d.id })).json()).toEqual({ activa: false });
+    // Sin cédula válida: 400 sin eco del valor.
+    const mala = await activa({ cedula: '<script>' });
+    expect(mala.statusCode).toBe(400);
+    expect(mala.body).not.toContain('script');
+  });
+
   it('Costa Rica: el DIMEX pide solo el frente; la cédula, frente y reverso; formato por tipo', async () => {
     const anaCr = (await login(app, cr.slug, 'ana')).access;
     const dimex = () => `1${String(Math.floor(Math.random() * 1e11)).padStart(11, '0')}`;
