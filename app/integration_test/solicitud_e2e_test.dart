@@ -185,6 +185,12 @@ void main() {
     await tester.pumpAndSettle();
     await escribir('solicitud.telefono', '88887777', scroll1);
     FocusManager.instance.primaryFocus?.unfocus();
+    // Sin diseño: selector de país del teléfono (se deja el mismo país).
+    await tester.tap(find.byKey(const Key('solicitud.pais')));
+    await tester.pumpAndSettle();
+    await _captura(tester, '${_plataforma}_sd_pais');
+    await tester.tap(find.text(TextosSolicitud.paises['CR']!).last);
+    await tester.pumpAndSettle();
     final continuar = find.descendant(of: find.byKey(const Key('solicitud.continuar')), matching: find.byType(FilledButton));
     for (var i = 0; i < 40 && tester.widget<FilledButton>(continuar).onPressed == null; i++) {
       await tester.pump(const Duration(milliseconds: 250));
@@ -197,6 +203,14 @@ void main() {
     await tester.pumpAndSettle();
 
     // Paso 2: monto, método, fiador y nota.
+    // Sin diseño: monto fuera de rango.
+    await tester.enterText(find.byKey(const Key('solicitud.monto')), '1');
+    await tester.pumpAndSettle();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await _captura(tester, '${_plataforma}_sd_monto');
+    // Tras quitar el foco, enterText solo no vuelve a enfocar el campo: se toca primero.
+    await tester.tap(find.byKey(const Key('solicitud.monto')));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('solicitud.monto')), '250000');
     await tester.pumpAndSettle();
     FocusManager.instance.primaryFocus?.unfocus();
@@ -209,6 +223,10 @@ void main() {
     await tester.tap(find.byKey(const Key('solicitud.agregarFiador')));
     await _esperar(tester, find.byKey(const Key('fiador.buscar')));
     await tester.pumpAndSettle();
+    // Sin diseño: crear fiador nuevo.
+    await tester.tap(find.byKey(const Key('fiador.crear')));
+    await tester.pumpAndSettle();
+    await _captura(tester, '${_plataforma}_sd_crear_fiador');
     await tester.enterText(campo('fiador.buscar'), 'zzzz');
     await _esperar(tester, find.byKey(const Key('fiador.sinResultados')));
     await _captura(tester, '${_plataforma}_sd_sin_resultados');
