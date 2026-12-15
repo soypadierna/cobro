@@ -44,7 +44,7 @@ class _LectorDocker implements LectorDocumento {
 
 class _PreparadorDocker implements PreparadorDocumento {
   @override
-  Future<DocumentoPreparado> preparar(Uint8List original) async {
+  Future<DocumentoPreparado> preparar(Uint8List original, {void Function(EtapaPreparacion etapa)? alEtapa}) async {
     final r = await _ocr('/preparar', original);
     if (r['_estado'] == 422) throw DocumentoNoDetectado();
     if (r['_estado'] != null) throw StateError('preparar respondió ${r['_estado']}');

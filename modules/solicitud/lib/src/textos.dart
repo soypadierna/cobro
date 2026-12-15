@@ -92,6 +92,7 @@ abstract final class TextosSolicitud {
   static String rangoMonto(String min, String max) => 'Debe estar entre $min y $max';
   static const metodo = 'Método';
   static const fiador = 'Fiador';
+  static const fiadores = 'Fiadores';
   static const ninguno = 'Ninguno';
   static const buscarFiador = 'Buscar fiador';
   static const cedulaFiador = 'Cédula del fiador';
@@ -145,6 +146,55 @@ abstract final class TextosSolicitud {
     _ => tipo(t),
   };
   static String estado(String e) => estados[e] ?? e;
+
+  // ---------------------------------------------------------------- rediseño (modal de inicio, vista previa)
+  static const inicioSubtitulo = 'Agrega la cédula del solicitante por ambos lados';
+  static const seleccionarFotos = 'Seleccionar fotos';
+  static String hasta(int n) => 'Hasta $n';
+  static const inicioLegal =
+      'Las imágenes se recortan y enderezan antes de analizarse. Se guardan cifradas y solo se usan para '
+      'estudiar esta solicitud de crédito.';
+  static const cancelar = 'Cancelar';
+  static const salirVistaPrevia = 'Salir de la vista previa';
+  static const fotoOriginal = 'Foto del documento tal como se tomó';
+  static String tituloLado(String identificacion, String lado) =>
+      '${lado == 'reverso' ? 'Reverso' : 'Frente'} de ${identificacion == 'dimex' ? 'DIMEX' : 'cédula'}';
+  // Etapas reales de la preparación y la lectura.
+  static const detectandoBordes = 'Detectando bordes…';
+  static const recortando = 'Recortando el documento…';
+  static const enderezando = 'Enderezando…';
+  static const leyendoDatos = 'Leyendo datos…';
+  static const listaFaltaReverso = 'Lista. Falta el reverso.';
+  static const listaRevisa = 'Lista. Revisa que se lea bien.';
+  static const noSeLeyeron = 'No pudimos leer los datos. Podrás escribirlos en el siguiente paso.';
+  static const verReverso = 'Ver reverso';
+  static const verFrente = 'Ver frente';
+  static const usarImagenes = 'Usar imágenes';
+  static const usarImagen = 'Usar imagen';
+  // TODO(diseño): sin diseño para repetir una foto ni para pedir el lado que falta.
+  static const repetirFoto = 'Repetir foto';
+  static const tomarReverso = 'Tomar reverso';
+  static const elegirReverso = 'Elegir reverso';
+
+  // ---------------------------------------------------------------- rediseño (pasos 1 y 2, fiador, nota)
+  static const agregar = 'Agregar';
+  static const numero = 'Número';
+  static const identificacionesMinuscula = {'cedula': 'cédula', 'dimex': 'dimex'};
+  static String identificacionMinuscula(String t) => identificacionesMinuscula[t] ?? t;
+  static const pistaTelefono = '0000 0000';
+  static const anadirFiador = 'Añadir fiador';
+  static const anadirOtroFiador = 'Añadir otro fiador';
+  static String quitarFiadorDe(String nombre) => 'Quitar a $nombre como fiador';
+  static const buscarFiadorPista = 'Buscar por nombre o cédula';
+  static const crearFiador = 'Crear fiador nuevo';
+  // TODO(diseño): sin diseño para crear un fiador nuevo ni para la búsqueda sin resultados.
+  static const crearFiadorNoDisponible = 'Crear un fiador nuevo todavía no está disponible.';
+  static const sinResultados = 'No hay clientes que coincidan con la búsqueda.';
+  static const apto = 'Apto';
+  static const enMora = 'En mora';
+  static String fiadurias(int n) => n == 1 ? '1 fiaduría' : '$n fiadurías';
+  static const notaPista = 'Escribe una nota';
+  static String contador(int n, int max) => '$n / $max';
 
   /// Título de una solicitud creada en otro equipo: el pull no trae datos personales.
   static String solicitudDel(String fecha) => 'Solicitud del $fecha';

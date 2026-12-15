@@ -87,3 +87,16 @@ String fechaCorta(String iso) {
 
 String fechaIso(DateTime f) =>
     '${f.year.toString().padLeft(4, '0')}-${f.month.toString().padLeft(2, '0')}-${f.day.toString().padLeft(2, '0')}';
+
+/// Nombre en forma de título ("MARÍA FERNANDA DE LA O" -> "María Fernanda de la O"). Las
+/// partículas (de, del, la, las, los, y) quedan en minúscula salvo al inicio.
+String nombrePropio(String s) {
+  const particulas = {'de', 'del', 'la', 'las', 'los', 'y'};
+  final palabras = s.trim().toLowerCase().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+  return [
+    for (var i = 0; i < palabras.length; i++)
+      i > 0 && particulas.contains(palabras[i])
+          ? palabras[i]
+          : palabras[i].split('-').map((p) => p.isEmpty ? p : p[0].toUpperCase() + p.substring(1)).join('-'),
+  ].join(' ');
+}

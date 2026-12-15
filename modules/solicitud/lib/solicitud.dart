@@ -7,16 +7,20 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'src/pantallas/detalle_solicitud.dart';
+import 'src/pantallas/inicio_solicitud.dart';
 import 'src/pantallas/mis_solicitudes.dart';
 import 'src/pantallas/nueva_solicitud.dart';
 import 'src/servicio.dart';
 import 'src/textos.dart';
 
 export 'src/almacen.dart';
-export 'src/captura/captura.dart' show Captura, FuenteCaptura, LectorDocumento, PasoLectura, fuenteCapturaProvider, lecturaDesdeJson, lectorPlataforma, preparadorPlataforma, puntajeTextoMlKit;
+export 'src/captura/captura.dart'
+    show Captura, FuenteCaptura, LectorDocumento, PasoLectura, fuenteCapturaProvider, lecturaDesdeJson, lectorDocumentoProvider,
+        lectorPlataforma, preparadorDocumentoProvider, preparadorPlataforma, puntajeTextoMlKit;
 export 'src/captura/imagen.dart';
 export 'src/extraccion/extractor.dart';
 export 'src/formato.dart';
+export 'src/pantallas/inicio_solicitud.dart' show EtapaImagen, ImagenDocumento, SesionCaptura, mostrarInicioSolicitud;
 export 'src/pantallas/nueva_solicitud.dart' show PantallaNuevaSolicitud;
 export 'src/preparacion/preparacion.dart';
 export 'src/servicio.dart';
@@ -51,7 +55,15 @@ class SolicitudModule implements AppModule {
           path: ruta,
           builder: (_, _) => const PantallaMisSolicitudes(),
           routes: [
-            GoRoute(path: 'nueva', builder: (_, _) => const PantallaNuevaSolicitud()),
+            // Llega desde el modal de inicio con las imágenes ya preparadas y leídas: entra con fundido.
+            GoRoute(
+              path: 'nueva',
+              pageBuilder: (c, s) => cobroPaginaFundido(
+                key: s.pageKey,
+                efectos: c.tokens.efectos,
+                child: PantallaNuevaSolicitud(sesion: s.extra is SesionCaptura ? s.extra! as SesionCaptura : null),
+              ),
+            ),
             GoRoute(
               path: ':id',
               builder: (_, s) => PantallaDetalleSolicitud(id: s.pathParameters['id']!),

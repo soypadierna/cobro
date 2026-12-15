@@ -181,9 +181,14 @@ List<_P>? _porContenido(cv.Mat red) {
 
 double _dist(_P a, _P b) => math.sqrt(math.pow(a.x - b.x, 2) + math.pow(a.y - b.y, 2));
 
+/// Etapas de la preparación, en el orden en que ocurren (la vista previa las muestra).
+enum EtapaPreparacion { bordes, recorte, orientacion }
+
 /// Detecta, recorta y endereza el documento. Null si no hay nada con forma de tarjeta.
 /// La orientación de la foto se ignora (EXIF incluido): la decide el contenido.
-Recorte? recortarDocumento(Uint8List original) {
+/// [alEtapa] avisa al empezar la detección de bordes y el recorte.
+Recorte? recortarDocumento(Uint8List original, {void Function(EtapaPreparacion etapa)? alEtapa}) {
+  alEtapa?.call(EtapaPreparacion.bordes);
   final img = cv.imdecode(original, cv.IMREAD_COLOR | cv.IMREAD_IGNORE_ORIENTATION);
   if (img.isEmpty) throw ImagenNoLegible();
   final altoImg = img.rows, anchoImg = img.cols;
@@ -205,6 +210,7 @@ Recorte? recortarDocumento(Uint8List original) {
     }
   }
   if (cuad == null) return null;
+  alEtapa?.call(EtapaPreparacion.recorte);
 
   var q = [for (final p in cuad) (x: p.x / escala, y: p.y / escala)];
   final anchoQ = math.max(_dist(q[1], q[0]), _dist(q[2], q[3]));

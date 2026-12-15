@@ -278,6 +278,12 @@ Future<double> puntajeTextoMlKit(Uint8List jpeg) async {
 PreparadorDocumento preparadorPlataforma(ClienteApi api) =>
     !kIsWeb && (Platform.isAndroid || Platform.isIOS) ? PreparadorLocal(puntajeTextoMlKit) : PreparadorServidor(api);
 
+/// Lector y preparador de la plataforma. Las pruebas los reemplazan.
+final lectorDocumentoProvider = Provider<LectorDocumento>((ref) => lectorPlataforma(ref.read(clienteApiProvider)));
+final preparadorDocumentoProvider = Provider<PreparadorDocumento>(
+  (ref) => preparadorPlataforma(ref.read(clienteApiProvider)),
+);
+
 /// Ubicación actual si el usuario lo permite; null si no (nunca bloquea la captura).
 Future<Gps?> ubicacionActual() async {
   try {
