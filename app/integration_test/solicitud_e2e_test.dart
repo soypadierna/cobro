@@ -1,5 +1,5 @@
 // Prueba e2e de escritorio contra la API local (solo desarrollo, build "demo" con el módulo
-// solicitud). La imagen se inyecta desde un archivo (sin el diálogo nativo); la lectura es la
+// solicitud; demo es Costa Rica: cédula de 9 dígitos, teléfono +506, colones). La imagen se inyecta desde un archivo (sin el diálogo nativo); la lectura es la
 // real del servidor (POST /m/solicitud/ocr -> servicio ocr). Ejemplo:
 //   flutter test integration_test/solicitud_e2e_test.dart -d windows \
 //     --dart-define=E2E_USUARIO=e2e --dart-define=E2E_CONTRASENA=... \
@@ -124,18 +124,32 @@ void main() {
     await _esperar(tester, find.byTooltip(TextosSolicitud.agregarDocumento));
     await _captura(tester, '${_plataforma}_sin_imagenes');
 
-    final scroll = find.byType(Scrollable).first;
-    for (final etiqueta in ['Frente', 'Reverso']) {
+    // La pantalla es una hoja: la lista de solicitudes sigue debajo, con su propio Scrollable.
+    final scroll = find.descendant(of: find.byType(PantallaNuevaSolicitud), matching: find.byType(Scrollable)).first;
+    for (final n in [1, 2]) {
       await tester.tap(find.byTooltip(TextosSolicitud.agregarDocumento).first);
       await _esperar(tester, find.text(TextosSolicitud.elegirImagen));
       await tester.tap(find.text(TextosSolicitud.elegirImagen).last);
-      await _esperar(tester, find.text(etiqueta));
+      // La etiqueta (frente/reverso) la corrige la lectura: se espera la miniatura n.
+      for (var j = 0; j < 120 && find.byType(CobroMiniaturaCarga).evaluate().length < n; j++) {
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+      expect(find.byType(CobroMiniaturaCarga), findsNWidgets(n));
       // Compresión en isolate + OCR del servidor (spinner "Leyendo…").
       for (var j = 0; j < 80 && find.text(TextosSolicitud.leyendo).evaluate().isNotEmpty; j++) {
         await tester.pump(const Duration(milliseconds: 500));
       }
     }
     await _esperar(tester, find.byKey(const Key('solicitud.datos')));
+    await _captura(tester, '${_plataforma}_leido');
+    // Documento completo (cédula: frente y reverso): ya no hay botón "+".
+    expect(find.byTooltip(TextosSolicitud.agregarDocumento), findsNothing);
+    // Tocar una miniatura muestra la imagen.
+    await tester.tap(find.ancestor(of: find.text('Frente'), matching: find.byType(CobroMiniaturaCarga)));
+    await _esperar(tester, find.byType(InteractiveViewer));
+    await _captura(tester, '${_plataforma}_visor');
+    await tester.tap(find.byTooltip(TextosCore.cerrar).last);
+    await tester.pumpAndSettle();
     // El avatar es el rostro que el servidor detectó en el frente (OpenCV).
     await _esperar(tester, find.descendant(of: find.byKey(const Key('solicitud.datos')), matching: find.byType(Image)));
 
@@ -158,18 +172,19 @@ void main() {
     }
     await escribir('solicitud.nombres', 'ANNA MARIA');
     await escribir('solicitud.apellidos', 'ERIKSSON');
-    await escribir('solicitud.cedula', '3${Random().nextInt(900000000) + 100000000}');
+    await escribir('solicitud.cedula', '${Random().nextInt(900000000) + 100000000}');
     FocusManager.instance.primaryFocus?.unfocus();
     // Fecha: si falta o es dudosa, abrir el selector y aceptar la confirma.
     final fecha = find.byKey(const Key('solicitud.fecha'));
     await tester.scrollUntilVisible(fecha, 150, scrollable: scroll);
     await tester.tap(fecha);
     await tester.pumpAndSettle();
-    final ok = MaterialLocalizations.of(tester.element(find.byType(DatePickerDialog))).okButtonLabel;
-    await tester.tap(find.text(ok));
+    await _esperar(tester, find.byKey(const Key('hoja.listo')));
+    await _captura(tester, '${_plataforma}_fecha');
+    await tester.tap(find.byKey(const Key('hoja.listo')));
     await tester.pumpAndSettle();
 
-    await escribir('solicitud.telefono', '3001234567');
+    await escribir('solicitud.telefono', '88887777');
     await tester.scrollUntilVisible(find.byKey(const Key('solicitud.monto')), 150, scrollable: scroll);
     await tester.enterText(find.byKey(const Key('solicitud.monto')), '250000');
     await tester.pumpAndSettle();
@@ -186,8 +201,15 @@ void main() {
     tester.state<ScrollableState>(scroll).position.jumpTo(0);
     await _captura(tester, '${_plataforma}_desplegado');
 
+    // El documento queda como cédula (el espécimen no es DIMEX) y el formulario es válido.
+    expect(find.text(TextosSolicitud.numeroIdentificacion('cedula')), findsOneWidget);
+    final enviar = find.descendant(of: find.byKey(const Key('solicitud.enviar')), matching: find.byType(FilledButton));
+    expect(tester.widget<FilledButton>(enviar).onPressed, isNotNull);
     await tester.tap(find.byKey(const Key('solicitud.enviar')));
-    await _esperar(tester, find.textContaining('Enviada'));
+    // La hoja se cierra (la lista de debajo también dice "Enviada": se espera el aviso).
+    await _esperar(tester, find.text(TextosSolicitud.enviada));
+    await tester.pumpAndSettle();
+    expect(find.byType(PantallaNuevaSolicitud), findsNothing);
     await _captura(tester, '${_plataforma}_enviada');
 
     await tester.runAsync(() async {

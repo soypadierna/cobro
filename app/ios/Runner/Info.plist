@@ -66,5 +66,11 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Para fotografiar la cédula del solicitante.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Para elegir la foto de la cédula del solicitante.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Para registrar dónde se tomaron los documentos de la solicitud.</string>
 </dict>
 </plist>

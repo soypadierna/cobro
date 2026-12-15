@@ -87,7 +87,9 @@ class ModuloClientesFalso implements AppModule {
 
 const configSolicitud = {
   'metodos': ['Efectivo', 'Transferencia'],
-  'documentos_requeridos': ['cedula_frente', 'cedula_reverso'],
+  'identificaciones': {
+    'cedula': ['cedula_frente', 'cedula_reverso'],
+  },
   'documentos_opcionales': ['comprobante_ingresos', 'otro'],
   'monto_minimo': 50000,
   'monto_maximo': 2000000,
@@ -146,10 +148,10 @@ void main() {
 
     test('Colombia: MRZ para nombres/fecha y regex de cédula (siempre para revisión)', () async {
       final r = ExtractorColombia().extraer(await LectorFalso().leer(Uint8List(0)));
-      expect(r[CampoDocumento.cedula]!.valor, '1234567890');
-      expect(r[CampoDocumento.cedula]!.confianza, lessThan(umbralConfianza));
-      expect(r[CampoDocumento.apellidos]!.valor, 'ERIKSSON');
-      expect(r[CampoDocumento.fechaNacimiento]!.confianza, greaterThanOrEqualTo(umbralConfianza));
+      expect(r.campos[CampoDocumento.cedula]!.valor, '1234567890');
+      expect(r.campos[CampoDocumento.cedula]!.confianza, lessThan(umbralConfianza));
+      expect(r.campos[CampoDocumento.apellidos]!.valor, 'ERIKSSON');
+      expect(r.campos[CampoDocumento.fechaNacimiento]!.confianza, greaterThanOrEqualTo(umbralConfianza));
     });
 
     test('MRZ: los nombres (sin dígito de control) valen la confianza de su línea', () {
@@ -160,15 +162,99 @@ void main() {
         LineaOcr('ERIKSSON<<ANNA<MARTA<<<<<<<<<<', 0.542),
       ]);
       final r = ExtractorColombia().extraer(tesseract);
-      expect(r[CampoDocumento.nombres]!.valor, 'ANNA MARTA');
-      expect(r[CampoDocumento.nombres]!.confianza, lessThan(umbralConfianza));
-      expect(r[CampoDocumento.fechaNacimiento]!.valor, '1974-08-12');
-      expect(r[CampoDocumento.fechaNacimiento]!.confianza, greaterThanOrEqualTo(umbralConfianza));
+      expect(r.campos[CampoDocumento.nombres]!.valor, 'ANNA MARTA');
+      expect(r.campos[CampoDocumento.nombres]!.confianza, lessThan(umbralConfianza));
+      expect(r.campos[CampoDocumento.fechaNacimiento]!.valor, '1974-08-12');
+      expect(r.campos[CampoDocumento.fechaNacimiento]!.confianza, greaterThanOrEqualTo(umbralConfianza));
     });
 
     test('Costa Rica: regex genérica de 9 dígitos', () {
       final r = ExtractorCostaRica().extraer(const LecturaDocumento(lineas: [LineaOcr('CEDULA 1-0234-0567', 0.9)]));
-      expect(r[CampoDocumento.cedula]!.valor, '102340567');
+      expect(r.campos[CampoDocumento.cedula]!.valor, '102340567');
+    });
+
+    // Datos inventados con el formato de los documentos reales (ADR-019). Las pruebas con
+    // documentos reales están en cedulas_reales_test.dart y no se versionan.
+    test('Costa Rica: frente de la cédula (etiquetas del TSE)', () {
+      final r = ExtractorCostaRica().extraer(const LecturaDocumento(lineas: [
+        LineaOcr('REPUBLICA DE COSTA RICA', 0.9),
+        LineaOcr('TRIBUNAL SUPREMO DE ELECCIONES', 0.9),
+        LineaOcr('1 2345 0678', 0.9),
+        LineaOcr('Nombre: LUIS FERNANDO', 0.9),
+        LineaOcr('1°Apellido: SOLANO', 0.9),
+        LineaOcr('2°Apellido: PEÑA', 0.9),
+        LineaOcr('F. Nac: 14/03/1988', 0.9),
+      ]));
+      expect((r.identificacion, r.lado), (TiposIdentificacion.cedula, LadoDocumento.frente));
+      expect(r.campos[CampoDocumento.cedula]!.valor, '123450678');
+      expect(r.campos[CampoDocumento.nombres]!.valor, 'LUIS FERNANDO');
+      expect(r.campos[CampoDocumento.apellidos]!.valor, 'SOLANO PEÑA');
+      expect(r.campos[CampoDocumento.fechaNacimiento]!.valor, '1988-03-14');
+      // Solo OCR: nunca pasa del umbral sin otra pasada que lo confirme.
+      expect(r.campos[CampoDocumento.cedula]!.confianza, lessThan(umbralConfianza));
+    });
+
+    test('Costa Rica: reverso con MRZ; "Nombre:" devuelve la Ñ', () {
+      final r = ExtractorCostaRica().extraer(const LecturaDocumento(lineas: [
+        LineaOcr('Nombre: LUIS FERNANDO SOLANO PEÑA', 0.9),
+        LineaOcr('IDCRI1234506780<<<<<<<<<<<<<<<', 0.9),
+        LineaOcr('8803148M3212312CRI<<<<<<<<<<<2', 0.9),
+        LineaOcr('SOLANO<PENA<<LUIS<FERNANDO<<<<', 0.9),
+      ]));
+      expect((r.identificacion, r.lado), (TiposIdentificacion.cedula, LadoDocumento.reverso));
+      expect(r.campos[CampoDocumento.cedula]!.valor, '123450678');
+      expect(r.campos[CampoDocumento.cedula]!.confianza, greaterThanOrEqualTo(umbralConfianza));
+      expect(r.campos[CampoDocumento.nombres]!.valor, 'LUIS FERNANDO');
+      expect(r.campos[CampoDocumento.apellidos]!.valor, 'SOLANO PEÑA');
+      expect(r.campos[CampoDocumento.fechaNacimiento]!.valor, '1988-03-14');
+    });
+
+    test('Costa Rica: frente del DIMEX (sin código ni MRZ)', () {
+      final r = ExtractorCostaRica().extraer(const LecturaDocumento(lineas: [
+        LineaOcr('DIRECCION GENERAL DE MIGRACION Y EXTRANJERIA', 0.9),
+        LineaOcr('Apellidos', 0.9),
+        LineaOcr('ROJAS VARGAS', 0.9),
+        LineaOcr('Nombre', 0.9),
+        LineaOcr('ANA ISABEL', 0.9),
+        LineaOcr('Documento No. 155812345678', 0.9),
+        LineaOcr('F.nac 02 07 1990', 0.9),
+      ]));
+      expect((r.identificacion, r.lado), (TiposIdentificacion.dimex, LadoDocumento.frente));
+      expect(r.campos[CampoDocumento.cedula]!.valor, '155812345678');
+      expect(r.campos[CampoDocumento.nombres]!.valor, 'ANA ISABEL');
+      expect(r.campos[CampoDocumento.apellidos]!.valor, 'ROJAS VARGAS');
+      expect(r.campos[CampoDocumento.fechaNacimiento]!.valor, '1990-07-02');
+    });
+
+    test('pasadas del OCR: dos que leen lo mismo suben la confianza', () {
+      const pasada = [LineaOcr('TRIBUNAL SUPREMO DE ELECCIONES', 0.6), LineaOcr('1 2345 0678', 0.6)];
+      final r = ExtractorCostaRica().extraer(const LecturaDocumento(
+        lineas: pasada,
+        pasadas: [PasadaOcr('gris', pasada, 0.6), PasadaOcr('clahe', pasada, 0.6)],
+      ));
+      expect(r.campos[CampoDocumento.cedula]!.confianza, greaterThanOrEqualTo(umbralConfianza));
+    });
+
+    test('config: el tipo por defecto es la cédula aunque el jsonb cambie el orden', () {
+      final cfg = ConfigSolicitud.desdeJson({
+        ...configSolicitud,
+        'identificaciones': {
+          'dimex': ['cedula_frente'],
+          'cedula': ['cedula_frente', 'cedula_reverso'],
+        },
+      })!;
+      expect(cfg.identificaciones.keys, ['cedula', 'dimex']);
+      expect(cfg.requeridos(null), ['cedula_frente', 'cedula_reverso']);
+      expect(cfg.requeridos('dimex'), ['cedula_frente']);
+    });
+
+    test('formato del número por país y tipo (el mismo del servidor)', () {
+      expect(identificacionValida('1 2345 0678', pais: 'CR', tipo: 'cedula'), isTrue);
+      expect(identificacionValida('023450678', pais: 'CR', tipo: 'cedula'), isFalse);
+      expect(identificacionValida('155812345678', pais: 'CR', tipo: 'dimex'), isTrue);
+      expect(identificacionValida('255812345678', pais: 'CR', tipo: 'dimex'), isFalse);
+      expect(identificacionValida('1 234 567 890', pais: 'CO', tipo: 'cedula'), isTrue);
+      expect(identificacionValida('12345', pais: 'CO', tipo: 'cedula'), isFalse);
     });
 
     test('fecha genérica solo si hay una única fecha plausible', () {
@@ -180,8 +266,9 @@ void main() {
 
   group('formato', () {
     test('montos en la unidad mínima, sin double', () {
-      expect(formatearMonto(BigInt.from(1500000), moneda: 'COP', decimales: 0), 'COP 1.500.000');
-      expect(formatearMonto(BigInt.from(150050), moneda: 'CRC', decimales: 2), 'CRC 1.500,50');
+      expect(formatearMonto(BigInt.from(1500000), moneda: 'COP', decimales: 0), r'$1.500.000');
+      expect(formatearMonto(BigInt.from(150050), moneda: 'CRC', decimales: 2), '₡1.500,50');
+      expect(formatearMonto(BigInt.from(150050), moneda: 'PEN', decimales: 2), 'PEN 1.500,50');
       expect(montoDesdeTexto('1.500.000', decimales: 0), BigInt.from(1500000));
       expect(montoDesdeTexto('1.500', decimales: 2), BigInt.from(150000));
       expect(agruparMiles('0012345'), '12.345');
@@ -306,12 +393,14 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await agregar('Frente');
-    expect(find.text('Frente'), findsOneWidget);
+    // El espécimen trae MRZ: en Colombia es el reverso (la lectura corrige el lado provisional).
+    await agregar('Reverso');
+    expect(find.text('Reverso'), findsOneWidget);
+    expect(find.text('Frente'), findsNothing);
     // La cédula salió de OCR genérico: lectura dudosa, datos desplegados y el campo resaltado.
     expect(find.text(TextosSolicitud.lecturaDudosa), findsOneWidget);
     expect(find.text('${TextosSolicitud.revisa([TextosSolicitud.camposRevisar['cedula']!])}\n'
-        '${TextosSolicitud.faltan([TextosSolicitud.tipo('cedula_reverso')])}'), findsOneWidget);
+        '${TextosSolicitud.faltan([TextosSolicitud.tipo('cedula_frente')])}'), findsOneWidget);
     expect(find.text('ERIKSSON'), findsOneWidget);
     expect(find.text('ANNA MARIA'), findsOneWidget);
     expect(find.text('12 ago 1974'), findsOneWidget);
@@ -321,8 +410,17 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.person_rounded), findsNothing);
-    await agregar('Reverso');
+    // La segunda imagen también se lee como reverso: ese lado ya estaba, se intercambian.
+    await agregar('Frente');
+    expect(find.text('Frente'), findsOneWidget);
     expect(find.text('Reverso'), findsOneWidget);
+    // Tocar una miniatura abre la imagen (no un selector de tipo).
+    await tester.tap(find.ancestor(of: find.text('Frente'), matching: find.byType(CobroMiniaturaCarga)));
+    await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel(TextosCore.cerrar).last);
+    await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsNothing);
 
     TextField campo(String k) =>
         tester.widget<TextField>(find.descendant(of: find.byKey(Key(k)), matching: find.byType(TextField)));
@@ -383,7 +481,7 @@ void main() {
     // Monto fuera de rango: error visible.
     await tester.enterText(find.byKey(const Key('solicitud.monto')), '10');
     await tester.pumpAndSettle();
-    expect(find.text(TextosSolicitud.rangoMonto('COP 50.000', 'COP 2.000.000')), findsWidgets);
+    expect(find.text(TextosSolicitud.rangoMonto(r'$50.000', r'$2.000.000')), findsWidgets);
     semantica.dispose();
   });
 }

@@ -9,7 +9,7 @@ logo: assets/demo/logo.png
 icon: assets/demo/icon.png
 # Moneda del cliente: código ISO 4217 y decimales de la unidad mínima (los montos son enteros).
 moneda:
-  codigo: COP
+  codigo: CRC
   decimales: 0
 # Opcional: tokens de color del tema (ver packages/core/lib/src/theme/tokens.dart).
 theme_overrides: {}
@@ -23,9 +23,12 @@ modulos:
   solicitud:
     config:
       metodos: [Efectivo, Transferencia]
-      documentos_requeridos: [cedula_frente, cedula_reverso]
-      documentos_opcionales: [comprobante_ingresos, recibo_servicio, foto_negocio, otro]
+      # Tipo de identificación -> imágenes requeridas (dimex: extranjeros en CR, todo al frente).
+      identificaciones:
+        cedula: [cedula_frente, cedula_reverso]
+        dimex: [cedula_frente]
+      documentos_opcionales: []
       monto_minimo: 50000
       monto_maximo: 2000000
-      pais_documento: CO
-      pais_telefono: CO
+      pais_documento: CR
+      pais_telefono: CR

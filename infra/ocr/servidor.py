@@ -3,7 +3,12 @@
 POST /procesar   cuerpo: la imagen (JPEG, PNG o WebP).
   -> {"codigos": [{"formato": str, "texto": str}],
       "texto": str, "lineas": [{"texto": str, "confianza": float}], "confianza": float | null,
+      "pasadas": [{"nombre": str, "lineas": [...], "confianza": float | null}],
       "rostro": {"x": int, "y": int, "ancho": int, "alto": int} | null}
+  pasadas: el OCR sobre tres versiones de la imagen (gris, umbral adaptativo y CLAHE). Con fotos
+    reales ninguna gana siempre: el fondo (p. ej. hojas rayadas) hace fallar la segmentación de
+    Tesseract en una y no en otra. La app extrae de cada pasada y se queda, por campo, con el valor
+    válido de mayor confianza. "texto", "lineas" y "confianza" son los de la primera (gris).
   rostro: el rostro más grande (foto del carnet), en píxeles de la imagen recibida.
 GET  /health     -> {"estado": "ok"}
 
@@ -13,6 +18,7 @@ Nunca escribe la imagen ni el texto en disco ni en los logs.
 import io
 import json
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import cv2
@@ -49,9 +55,17 @@ def rostro(img):
     return {"x": int(x), "y": int(y), "ancho": int(w), "alto": int(h)}
 
 
-def ocr(img):
+def variantes(img):
+    """Gris, umbral adaptativo (fondos con líneas o sombras) y CLAHE (poco contraste)."""
+    gris = numpy.asarray(img.convert("L"))
+    adaptativa = cv2.adaptiveThreshold(gris, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 31, 15)
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gris)
+    return [("gris", gris), ("adaptativa", adaptativa), ("clahe", clahe)]
+
+
+def ocr(gris):
     png = io.BytesIO()
-    img.convert("L").save(png, format="PNG")
+    Image.fromarray(gris).save(png, format="PNG")
     salida = subprocess.run(
         ["tesseract", "stdin", "stdout", "-l", "spa", "--psm", "3", "tsv"],
         input=png.getvalue(), capture_output=True, timeout=60, check=True,
@@ -112,7 +126,18 @@ class Manejador(BaseHTTPRequestHandler):
         except Exception:
             return self.responder(415, {"codigo": "imagen_invalida"})
         try:
-            resultado = {"codigos": leer_codigos(img), **ocr(img), "rostro": rostro(img)}
+            vs = variantes(img)
+            with ThreadPoolExecutor(max_workers=len(vs)) as hilos:
+                pasadas = list(hilos.map(lambda v: {"nombre": v[0], **ocr(v[1])}, vs))
+            primera = pasadas[0]
+            resultado = {
+                "codigos": leer_codigos(img),
+                "texto": primera["texto"],
+                "lineas": primera["lineas"],
+                "confianza": primera["confianza"],
+                "pasadas": [{k: p[k] for k in ("nombre", "lineas", "confianza")} for p in pasadas],
+                "rostro": rostro(img),
+            }
         except Exception:
             return self.responder(500, {"codigo": "error_ocr"})
         self.responder(200, resultado)

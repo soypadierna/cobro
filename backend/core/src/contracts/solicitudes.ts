@@ -59,6 +59,8 @@ export interface DetalleSolicitud extends ResumenSolicitud {
   fechaNacimiento: string;
   /** E.164. null solo en solicitudes anteriores al campo (ADR-018). */
   telefono: string | null;
+  /** 'cedula' | 'dimex' (ADR-019). */
+  tipoIdentificacion: string;
   metodo: string;
   fiadorClienteId: string | null;
   nota: string | null;

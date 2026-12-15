@@ -10,7 +10,7 @@ import 'tokens.dart';
 // viven aquí como constantes: los módulos no ponen tamaños ni colores literales (ADR-017).
 
 /// Campo sin caja: anula los bordes del tema (que agregan relleno) dentro de un contenedor propio.
-InputDecoration _sinCaja({String? pista, TextStyle? estiloPista}) => InputDecoration(
+InputDecoration decoracionSinCaja({String? pista, TextStyle? estiloPista}) => InputDecoration(
   hintText: pista,
   hintStyle: estiloPista,
   isDense: true,
@@ -144,7 +144,8 @@ class CobroBotonCircular extends StatelessWidget {
 
 /// Zona de carga de imágenes. Sin [elementos]: alto 300, botón "+" centrado, [titulo] y
 /// [subtitulo] (lo que falta). Con elementos: [tituloCargado], fila de miniaturas con el botón "+"
-/// primero (desplazamiento horizontal) y debajo [estado] (p. ej. [CobroEstadoLectura]).
+/// primero (desplazamiento horizontal) y debajo [estado] (p. ej. [CobroEstadoLectura]). Con
+/// [mostrarAgregar] en false (ya están todas las imágenes) la fila no lleva el botón "+".
 class CobroZonaCarga extends StatelessWidget {
   const CobroZonaCarga({
     super.key,
@@ -155,6 +156,7 @@ class CobroZonaCarga extends StatelessWidget {
     this.tituloCargado,
     this.elementos = const [],
     this.estado,
+    this.mostrarAgregar = true,
   });
 
   static const double _altoVacia = 300;
@@ -170,6 +172,7 @@ class CobroZonaCarga extends StatelessWidget {
   final String? tituloCargado;
   final List<Widget> elementos;
   final Widget? estado;
+  final bool mostrarAgregar;
 
   @override
   Widget build(BuildContext context) {
@@ -256,11 +259,13 @@ class CobroZonaCarga extends StatelessWidget {
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: _padding),
-                itemCount: elementos.length + 1,
+                itemCount: elementos.length + (mostrarAgregar ? 1 : 0),
                 separatorBuilder: (_, _) => const SizedBox(width: _entreMiniaturas),
-                itemBuilder: (context, i) => i == 0
-                    ? _BotonAgregarMiniatura(etiqueta: etiquetaAgregar, alPresionar: alAgregar)
-                    : elementos[i - 1],
+                itemBuilder: (context, i) => !mostrarAgregar
+                    ? elementos[i]
+                    : (i == 0
+                          ? _BotonAgregarMiniatura(etiqueta: etiquetaAgregar, alPresionar: alAgregar)
+                          : elementos[i - 1]),
               ),
             ),
           ),
@@ -646,8 +651,59 @@ class CobroGrupoCampos extends StatelessWidget {
   }
 }
 
-/// Campo dentro de un [CobroGrupoCampos]: etiqueta pequeña arriba y el valor abajo. [dudoso]
-/// lo resalta con el fondo de aviso hasta que se confirma.
+/// Caja de un campo (el estilo de todos los campos): etiqueta pequeña arriba y el valor
+/// ([child]) abajo, con sangría de 18. Por defecto superficie con radio 20; [fondo] y [radio]
+/// cambian eso (dentro de un [CobroGrupoCampos] va transparente y sin radio). [dudoso] la resalta
+/// con el fondo de aviso hasta que se confirma.
+class CobroCajaCampo extends StatelessWidget {
+  const CobroCajaCampo({
+    super.key,
+    required this.etiqueta,
+    required this.child,
+    this.fondo,
+    this.radio,
+    this.dudoso = false,
+  });
+
+  static const double sangria = 18;
+  static const double _vertical = 10;
+
+  final String etiqueta;
+  final Widget child;
+  final Color? fondo;
+  final double? radio;
+  final bool dudoso;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final c = t.colores;
+    final caja = Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: dudoso ? c.avisoFondo : (fondo ?? c.superficie),
+        borderRadius: BorderRadius.circular(radio ?? t.radios.bloque),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: sangria, vertical: _vertical),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            etiqueta,
+            style: t.tipografia.pequena.copyWith(color: c.textoSecundario, fontWeight: FontWeight.w400),
+          ),
+          const SizedBox(height: 2),
+          child,
+        ],
+      ),
+    );
+    // Lectores de pantalla: la etiqueta visible se anuncia junto con el campo.
+    return MergeSemantics(child: caja);
+  }
+}
+
+/// Campo dentro de un [CobroGrupoCampos] (misma caja que [CobroCampo], sin fondo propio).
+/// [dudoso] lo resalta con el fondo de aviso hasta que se confirma; [error] va dentro de la caja.
 class CobroCampoEnLinea extends StatelessWidget {
   const CobroCampoEnLinea({
     super.key,
@@ -659,9 +715,10 @@ class CobroCampoEnLinea extends StatelessWidget {
     this.dudoso = false,
     this.focusNode,
     this.capitalizacion = TextCapitalization.none,
+    this.error,
   });
 
-  static const double sangria = 18;
+  static const double sangria = CobroCajaCampo.sangria;
 
   final String etiqueta;
   final TextEditingController controller;
@@ -671,40 +728,33 @@ class CobroCampoEnLinea extends StatelessWidget {
   final bool dudoso;
   final FocusNode? focusNode;
   final TextCapitalization capitalizacion;
+  final String? error;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = t.colores;
-    final campo = ColoredBox(
-      color: dudoso ? c.avisoFondo : Colors.transparent,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: sangria, vertical: 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              etiqueta,
-              style: t.tipografia.pequena.copyWith(color: c.textoSecundario, fontWeight: FontWeight.w400),
-            ),
-            const SizedBox(height: 2),
-            TextField(
-              controller: controller,
-              focusNode: focusNode,
-              onChanged: alCambiar,
-              keyboardType: teclado,
-              inputFormatters: formateadores,
-              textCapitalization: capitalizacion,
-              cursorColor: c.primario,
-              style: t.tipografia.cuerpo.copyWith(color: c.texto),
-              decoration: _sinCaja(),
-            ),
-          ],
+    return CobroCajaCampo(
+      etiqueta: etiqueta,
+      fondo: Colors.transparent,
+      radio: 0,
+      dudoso: dudoso,
+      child: TextField(
+        controller: controller,
+        focusNode: focusNode,
+        onChanged: alCambiar,
+        keyboardType: teclado,
+        inputFormatters: formateadores,
+        textCapitalization: capitalizacion,
+        cursorColor: c.primario,
+        style: t.tipografia.cuerpo.copyWith(color: c.texto),
+        decoration: decoracionSinCaja().copyWith(
+          errorText: error,
+          errorMaxLines: 3,
+          errorStyle: t.tipografia.nota.copyWith(color: c.error),
         ),
       ),
     );
-    // Lectores de pantalla: la etiqueta visible se anuncia junto con el campo.
-    return MergeSemantics(child: campo);
   }
 }
 
@@ -843,16 +893,18 @@ class CobroBandera extends StatelessWidget {
   }
 }
 
-/// Campo de teléfono: bandera + chevron (abre el selector de país) | prefijo | número.
+/// Campo de teléfono con la caja de todos los campos: [etiqueta] arriba y abajo bandera + chevron
+/// (abre el selector de país) | prefijo | número.
 class CobroCampoTelefono extends StatelessWidget {
   const CobroCampoTelefono({
     super.key,
     required this.pais,
     required this.prefijo,
     required this.controller,
-    required this.pista,
+    required this.etiqueta,
     required this.etiquetaPais,
     required this.alTocarPais,
+    this.pista,
     this.alCambiar,
     this.formateadores,
     this.error,
@@ -863,11 +915,12 @@ class CobroCampoTelefono extends StatelessWidget {
   /// P. ej. "+506".
   final String prefijo;
   final TextEditingController controller;
-
-  /// Placeholder ("Teléfono"); también es la etiqueta para lectores de pantalla.
-  final String pista;
+  final String etiqueta;
   final String etiquetaPais;
   final VoidCallback? alTocarPais;
+
+  /// Placeholder del número (p. ej. "8888 7777").
+  final String? pista;
   final ValueChanged<String>? alCambiar;
   final List<TextInputFormatter>? formateadores;
   final String? error;
@@ -876,14 +929,13 @@ class CobroCampoTelefono extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = t.colores;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          height: t.medidas.alturaCampo,
-          padding: EdgeInsets.symmetric(horizontal: t.espacios.m),
-          decoration: BoxDecoration(color: c.superficie, borderRadius: t.radios.bordeTarjeta),
-          child: Row(
+    final estilo = t.tipografia.cuerpo.copyWith(color: c.texto);
+    return CobroCajaCampo(
+      etiqueta: etiqueta,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
               Semantics(
                 container: true,
@@ -894,11 +946,8 @@ class CobroCampoTelefono extends StatelessWidget {
                   onTap: alTocarPais,
                   borderRadius: t.radios.bordeS,
                   child: Container(
-                    height: 32,
                     padding: EdgeInsets.only(right: t.espacios.sm),
-                    decoration: BoxDecoration(
-                      border: Border(right: BorderSide(color: c.lineaCampo)),
-                    ),
+                    decoration: BoxDecoration(border: Border(right: BorderSide(color: c.lineaCampo))),
                     child: Row(
                       children: [
                         CobroBandera(pais),
@@ -910,10 +959,7 @@ class CobroCampoTelefono extends StatelessWidget {
                 ),
               ),
               SizedBox(width: t.espacios.sm),
-              Text(
-                prefijo,
-                style: t.tipografia.cuerpo.copyWith(color: c.texto, fontWeight: FontWeight.w500),
-              ),
+              Text(prefijo, style: estilo.copyWith(fontWeight: FontWeight.w500)),
               SizedBox(width: t.espacios.sm),
               Expanded(
                 child: TextField(
@@ -923,22 +969,22 @@ class CobroCampoTelefono extends StatelessWidget {
                   inputFormatters: formateadores,
                   autofillHints: const [AutofillHints.telephoneNumberNational],
                   cursorColor: c.primario,
-                  style: t.tipografia.cuerpo.copyWith(color: c.texto),
-                  decoration: _sinCaja(
+                  style: estilo,
+                  decoration: decoracionSinCaja(
                     pista: pista,
-                    estiloPista: t.tipografia.cuerpo.copyWith(color: c.textoSecundario),
+                    estiloPista: t.tipografia.cuerpo.copyWith(color: c.textoTerciario),
                   ),
                 ),
               ),
             ],
           ),
-        ),
-        if (error != null)
-          Padding(
-            padding: EdgeInsets.fromLTRB(t.espacios.m, t.espacios.xs, t.espacios.m, 0),
-            child: Text(error!, style: t.tipografia.nota.copyWith(color: c.error)),
-          ),
-      ],
+          if (error != null)
+            Padding(
+              padding: EdgeInsets.only(top: t.espacios.xs),
+              child: Text(error!, style: t.tipografia.nota.copyWith(color: c.error)),
+            ),
+        ],
+      ),
     );
   }
 }

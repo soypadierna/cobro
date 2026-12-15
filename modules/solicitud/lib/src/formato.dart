@@ -10,13 +10,20 @@ String _agrupar(String digitos) {
   return b.toString();
 }
 
-/// "COP 1.500.000" (decimales 0) o "CRC 1.500,50" (decimales 2).
+/// Símbolo de las monedas conocidas (código ISO 4217 de la config del cliente). Una moneda que no
+/// esté aquí se muestra con su código.
+const simbolosMoneda = {'CRC': '₡', 'COP': r'$', 'USD': r'$', 'EUR': '€'};
+
+/// Lo que va antes del monto: "₡", "$" o el código y un espacio ("PEN ").
+String prefijoMoneda(String moneda) => simbolosMoneda[moneda] ?? '$moneda ';
+
+/// "₡1.500.000" (CRC, decimales 0), "$1.500.000" (COP) o "PEN 1.500,50" (decimales 2).
 String formatearMonto(BigInt minimo, {required String moneda, required int decimales}) {
   final negativo = minimo.isNegative;
   final s = minimo.abs().toString().padLeft(decimales + 1, '0');
   final entero = s.substring(0, s.length - decimales);
   final frac = decimales == 0 ? '' : ',${s.substring(s.length - decimales)}';
-  return '${negativo ? '-' : ''}$moneda ${_agrupar(entero)}$frac';
+  return '${negativo ? '-' : ''}${prefijoMoneda(moneda)}${_agrupar(entero)}$frac';
 }
 
 /// Lo que el usuario escribe (unidades enteras, con o sin puntos) → unidad mínima.
@@ -69,6 +76,19 @@ String formatearCedula(String cedula, String pais) {
 
 /// La cédula como se envía y se compara: sin espacios, puntos ni guiones.
 String cedulaLimpia(String cedula) => cedula.replaceAll(RegExp(r'[\s.\-]'), '');
+
+/// Formato del número de identificación según país y tipo (el mismo que valida el servidor,
+/// ADR-019). CR cédula: 9 dígitos sin cero inicial. CR DIMEX: 11 o 12 dígitos que empiezan en 1.
+/// CO cédula: 6 a 10 dígitos.
+bool identificacionValida(String numero, {required String pais, required String tipo}) {
+  final n = numero.replaceAll(RegExp(r'[^0-9A-Za-z]'), '');
+  final formato = switch ((pais, tipo)) {
+    ('CR', 'dimex') => RegExp(r'^1\d{10,11}$'),
+    ('CR', _) => RegExp(r'^[1-9]\d{8}$'),
+    _ => RegExp(r'^\d{6,10}$'),
+  };
+  return formato.hasMatch(n);
+}
 
 const _meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'];
 

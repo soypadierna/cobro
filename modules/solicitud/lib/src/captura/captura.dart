@@ -70,6 +70,8 @@ class FuenteCapturaAndroid implements FuenteCaptura {
 
   @override
   Future<Captura?> tomarFoto() async {
+    // El escáner de documentos de ML Kit solo existe en Android: en iOS, la cámara del sistema.
+    if (!Platform.isAndroid) return _camaraSimple();
     try {
       final escaner = DocumentScanner(
         options: DocumentScannerOptions(
@@ -92,6 +94,8 @@ class FuenteCapturaAndroid implements FuenteCaptura {
     } on PlatformException catch (e) {
       // El usuario canceló, o el escáner no está disponible: cámara simple.
       if (e.code.toLowerCase().contains('cancel')) return null;
+      return _camaraSimple();
+    } on MissingPluginException {
       return _camaraSimple();
     }
   }
@@ -196,6 +200,17 @@ class LectorServidor implements LectorDocumento {
           LineaOcr(l['texto'] as String, (l['confianza'] as num?)?.toDouble()),
       ],
       confianza: (r['confianza'] as num?)?.toDouble(),
+      pasadas: [
+        for (final p in (r['pasadas'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>())
+          PasadaOcr(
+            p['nombre'] as String? ?? '',
+            [
+              for (final l in (p['lineas'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>())
+                LineaOcr(l['texto'] as String, (l['confianza'] as num?)?.toDouble()),
+            ],
+            (p['confianza'] as num?)?.toDouble(),
+          ),
+      ],
       rostro: RectanguloRostro.desdeJson(r['rostro']),
     );
   }

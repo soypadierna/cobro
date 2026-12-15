@@ -1,6 +1,6 @@
 import { isValidPhoneNumber } from 'libphonenumber-js/max';
 import { z } from 'zod';
-import { tipoDocumento } from './config.js';
+import { tipoDocumento, tipoIdentificacion } from './config.js';
 
 /** Documento de una solicitud: el archivo (id) se subió antes con PUT /documentos/:id. */
 export const esquemaDocumento = z.object({
@@ -22,6 +22,8 @@ export const esquemaDocumento = z.object({
 /** Lo que la app envía al crear (o corregir) una solicitud, en línea o por /sync/push. */
 export const esquemaEnvio = z.object({
   id: z.uuid({ version: 'v7' }),
+  /** Tipo de identificación del solicitante (ADR-019): define las imágenes requeridas. */
+  tipo_identificacion: tipoIdentificacion,
   // Solo clientes nuevos (ADR-018): no hay cliente_id; si la cédula ya es cliente se rechaza.
   cedula: z.string().trim().regex(/^[0-9A-Za-z.\- ]{4,24}$/),
   /** E.164 (p. ej. +50660000000), válido según los metadatos de libphonenumber. */

@@ -50,14 +50,20 @@ class SolicitudModule implements AppModule {
           path: ruta,
           builder: (_, _) => const PantallaMisSolicitudes(),
           routes: [
-            GoRoute(path: 'nueva', builder: (_, _) => const PantallaNuevaSolicitud()),
+            GoRoute(
+              path: 'nueva',
+              pageBuilder: (_, s) => CobroPaginaHoja<bool>(key: s.pageKey, child: const PantallaNuevaSolicitud()),
+            ),
             GoRoute(
               path: ':id',
               builder: (_, s) => PantallaDetalleSolicitud(id: s.pathParameters['id']!),
               routes: [
                 GoRoute(
                   path: 'corregir',
-                  builder: (_, s) => PantallaNuevaSolicitud(solicitudId: s.pathParameters['id']),
+                  pageBuilder: (_, s) => CobroPaginaHoja<bool>(
+                    key: s.pageKey,
+                    child: PantallaNuevaSolicitud(solicitudId: s.pathParameters['id']),
+                  ),
                 ),
               ],
             ),

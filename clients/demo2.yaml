@@ -18,8 +18,10 @@ modulos:
   solicitud:
     config:
       metodos: [Efectivo, Transferencia]
-      documentos_requeridos: [cedula_frente, cedula_reverso]
-      documentos_opcionales: [comprobante_ingresos, recibo_servicio, foto_negocio, otro]
+      # Tipo de identificación -> imágenes requeridas.
+      identificaciones:
+        cedula: [cedula_frente, cedula_reverso]
+      documentos_opcionales: []
       monto_minimo: 50000
       monto_maximo: 2000000
       pais_documento: CO

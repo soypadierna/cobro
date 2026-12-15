@@ -287,3 +287,42 @@ Formato: contexto, decisión y consecuencias. Una ADR aceptada no se edita: se r
 **Consecuencias.**
 - Habilitar otro país de teléfono = agregar su bandera y el código al enum de la config.
 - Haar falla con rostros de perfil o muy pequeños: ahí se muestra el ícono. Es solo visual; no afecta la validación.
+
+---
+
+## ADR-019 — Tipo de identificación (cédula / DIMEX), lectura de cada carnet, hojas iOS y moneda
+
+**Contexto.** En Costa Rica hay dos documentos: la cédula del TSE (frente y reverso con MRZ) y el DIMEX de extranjeros (solo se pide el frente; no trae código de barras ni MRZ). Con documentos reales se vio que la imagen comprimida bajaba la precisión del OCR y que Tesseract no leía nada en algunos fondos. Además, los modales debían ser hojas estilo iOS, los campos debían tener un solo estilo y la moneda debía salir de la config del cliente.
+
+**Decisión.**
+- **Tipo de identificación por solicitud:** `cedula` | `dimex`.
+  - Config: `modulos.solicitud.config.identificaciones` (tipo -> imágenes requeridas) reemplaza a `documentos_requeridos`. Ejemplo CR: `cedula: [cedula_frente, cedula_reverso]`, `dimex: [cedula_frente]`.
+  - Tipos admitidos por país (`IDENTIFICACIONES_PAIS`): CO solo `cedula`; CR `cedula` y `dimex`. La config se rechaza si pide un tipo que su país no tiene.
+  - Columna `solicitudes.tipo_identificacion` (`003_tipo_identificacion.sql`, `DEFAULT 'cedula'`, `CHECK`). En la app, `sol_solicitudes.tipo_identificacion` (se agrega al abrir si falta).
+  - El servidor valida el número por país y tipo (`cedula_invalida`) y que el tipo esté en la config (`identificacion_no_admitida`). Formatos: CR cédula `^[1-9]\d{8}$`, CR DIMEX `^1\d{10,11}$`, CO `^\d{6,10}$`. La app valida lo mismo (`identificacionValida`).
+  - La app toma el tipo de la lectura (el extractor reconoce el documento). Si la config tiene más de uno, el usuario lo puede cambiar en la fila "Documento". La config llega de un `jsonb`, que no conserva el orden de las claves: la app ordena los tipos (`cedula` primero) y usa el primero por defecto.
+- **Lectura de cada carnet (frente sin código incluido):**
+  - El extractor devuelve `ResultadoExtraccion {campos, identificacion, lado}`. El lado corrige la etiqueta provisional de la imagen (frente/reverso). Si ese lado ya lo tenía otra imagen, se intercambian.
+  - El servicio `ocr` hace tres pasadas en paralelo sobre la imagen (`gris`, `adaptativa`, `clahe`) y devuelve `pasadas`. El extractor procesa cada pasada y elige por campo el valor de mayor confianza. Si dos pasadas leen lo mismo (cada una ≥ 0.4), sube a 0.85. Un valor que sale solo del OCR queda en 0.79 como máximo (bajo el umbral de 0.8): se pide revisarlo.
+  - MRZ: la corrección de dígitos del OCR (O→0, I→1, S→5, B→8…) solo se acepta si cuadran los dígitos de control. Los nombres truncados de la MRZ se completan con la línea "Nombre:" impresa en el reverso, que además devuelve la Ñ y las tildes.
+  - En la pantalla, una lectura nueva no pisa un campo autollenado con mayor confianza. Si el valor es el mismo sin tildes, se queda el que las trae. Lo que escribió el usuario nunca se pisa.
+  - Verificado con cédulas y un DIMEX reales del cliente. Esas imágenes y sus lecturas quedan solo en `modules/solicitud/test/cedulas_reales/`, ignorada por git. Las pruebas versionadas usan datos inventados.
+- **Precisión vs. peso:** se decodifica una vez. Para leer se usa una versión en memoria de lado ≤ 2400 px, JPEG calidad 92, que nunca se guarda ni se envía. Se guarda y se envía la de lado ≤ 1600 px, calidad 75, sin metadatos.
+- **Hojas estilo iOS** (`theme/hojas.dart`, `cupertino_ui`). Todos los modales usan `CupertinoSheetRoute` / `showCupertinoSheet` del SDK:
+  - `CobroPaginaHoja` para las pantallas modales de go_router ("Nueva solicitud", "Corregir").
+  - `mostrarCobroHoja` + `CobroHoja` (título y cerrar) para fiador y nota.
+  - `mostrarCobroHojaOpciones` para opciones, `mostrarCobroSelectorFecha` (ruedas día/mes/año, botón "Listo") y `mostrarCobroVisorImagen`.
+  - Tocar una miniatura muestra la imagen (ya no abre un selector de tipo: en este módulo solo hay imágenes del documento). Con el documento completo y sin opcionales, desaparece el "+".
+- **Un solo estilo de campo** (`CobroCajaCampo`): caja de superficie, etiqueta pequeña arriba y el valor debajo; error dentro de la caja. Lo usan `CobroCampo`, `CobroCampoEnLinea` y `CobroCampoTelefono` (que ahora pide `etiqueta`).
+- **Moneda:** el símbolo sale del código ISO de la config (`prefijoMoneda`: CRC ₡, COP $, USD $, EUR €; otro código, "XXX "). `demo` usa CRC (Costa Rica) y `demo2` COP (Colombia). El monto ya no muestra el rango debajo; solo lo muestra como error si queda fuera.
+- **iOS** (preparado, sin verificar: requiere Mac):
+  - `Info.plist` con los textos de cámara, fotos y ubicación.
+  - `Podfile` y `IPHONEOS_DEPLOYMENT_TARGET` en 15.5, que pide ML Kit.
+  - ML Kit en el equipo para texto, códigos y rostro. Cámara del sistema, sin el escáner de documentos, que solo existe en Android.
+
+**Consecuencias.**
+- Agregar un documento = agregarlo a `tiposIdentificacion`, a `IDENTIFICACIONES_PAIS`, a su formato y a su extractor, más un `ALTER` del `CHECK`.
+- La lectura del servidor tarda más (tres pasadas): el proxy `/ocr` espera hasta 45 s.
+- Figtree no trae el glifo ₡: el sistema lo dibuja con su fuente.
+- El QR del reverso de la cédula CR no se decodifica: su contenido no está documentado.
+

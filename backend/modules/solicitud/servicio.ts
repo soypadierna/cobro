@@ -14,7 +14,13 @@ import {
   type SolicitudesContract,
   type Tx,
 } from '../../core/src/sdk.js';
-import { validarConfig, type ConfigSolicitud } from './config.js';
+import {
+  documentosIdentificacion,
+  formatoIdentificacion,
+  validarConfig,
+  type ConfigSolicitud,
+  type TipoIdentificacion,
+} from './config.js';
 import type { DocumentoEnvio, Envio } from './datos.js';
 
 /** Falla de una regla de negocio al enviar. El mensaje nunca incluye datos personales. */
@@ -56,6 +62,7 @@ interface FilaSolicitud {
   apellidos: string;
   fecha_nacimiento_cifrada: Buffer;
   telefono_cifrado: Buffer | null;
+  tipo_identificacion: TipoIdentificacion;
   monto_solicitado: string;
   monto_aprobado: string | null;
   metodo: string;
@@ -69,7 +76,7 @@ interface FilaSolicitud {
 }
 
 const COLUMNAS = `id, estado, cliente_id, cedula_cifrada, nombres, apellidos, fecha_nacimiento_cifrada,
-  telefono_cifrado, monto_solicitado, monto_aprobado, metodo, fiador_cliente_id, nota, motivo, creado_por, version, creado, actualizado`;
+  telefono_cifrado, tipo_identificacion, monto_solicitado, monto_aprobado, metodo, fiador_cliente_id, nota, motivo, creado_por, version, creado, actualizado`;
 
 function resumen(f: FilaSolicitud): ResumenSolicitud {
   return {
@@ -182,12 +189,19 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
     docsValidos: DocumentoEnvio[],
     errorDocs: ErrorValidacion | null,
   ): Promise<ErrorValidacion | null> {
-    const permitidos = new Set([...cfg.documentos_requeridos, ...cfg.documentos_opcionales]);
+    const requeridos = cfg.identificaciones[d.tipo_identificacion];
+    if (!requeridos) {
+      return new ErrorValidacion('identificacion_no_admitida', 'Este tipo de identificación no se admite');
+    }
+    if (!formatoIdentificacion(cfg.pais_documento, d.tipo_identificacion).test(d.cedula.replace(/[^0-9A-Za-z]/g, ''))) {
+      return new ErrorValidacion('cedula_invalida', 'El número no tiene el formato del documento');
+    }
+    const permitidos = new Set([...documentosIdentificacion(cfg), ...cfg.documentos_opcionales]);
     if (d.documentos.some((x) => !permitidos.has(x.tipo))) {
       return new ErrorValidacion('tipo_documento_invalido', 'Hay un documento de un tipo no permitido');
     }
     if (errorDocs) return errorDocs;
-    const faltan = cfg.documentos_requeridos.filter((t) => !docsValidos.some((x) => x.tipo === t));
+    const faltan = requeridos.filter((t) => !docsValidos.some((x) => x.tipo === t));
     if (faltan.length) return new ErrorValidacion('documentos_faltantes', `Faltan documentos: ${faltan.join(', ')}`);
 
     const monto = BigInt(d.monto_solicitado);
@@ -263,9 +277,9 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
     const r = await conUnico(() =>
       db.query<FilaSolicitud>(
         `INSERT INTO solicitudes (id, estado, cliente_id, cedula_cifrada, cedula_hmac, nombres, apellidos,
-           fecha_nacimiento_cifrada, telefono_cifrado, monto_solicitado, metodo, fiador_cliente_id, nota, motivo,
-           consentimiento_at, consentimiento_version, creado_por, dispositivo_id)
-         VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+           fecha_nacimiento_cifrada, telefono_cifrado, tipo_identificacion, monto_solicitado, metodo, fiador_cliente_id,
+           nota, motivo, consentimiento_at, consentimiento_version, creado_por, dispositivo_id)
+         VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
          RETURNING ${COLUMNAS}`,
         [
           d.id,
@@ -276,6 +290,7 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
           d.apellidos,
           campos.cifrar('solicitudes.fecha_nacimiento', d.fecha_nacimiento),
           campos.cifrar('solicitudes.telefono', d.telefono),
+          d.tipo_identificacion,
           d.monto_solicitado,
           d.metodo,
           d.fiador_cliente_id,
@@ -336,6 +351,7 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
         cedula: campos.descifrar('solicitudes.cedula', f.cedula_cifrada),
         fechaNacimiento: campos.descifrar('solicitudes.fecha_nacimiento', f.fecha_nacimiento_cifrada),
         telefono: f.telefono_cifrado === null ? null : campos.descifrar('solicitudes.telefono', f.telefono_cifrado),
+        tipoIdentificacion: f.tipo_identificacion,
         metodo: f.metodo,
         fiadorClienteId: f.fiador_cliente_id,
         nota: f.nota,
@@ -442,7 +458,8 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
           `UPDATE solicitudes SET estado = 'enviada', cliente_id = NULL, cedula_cifrada = $2, cedula_hmac = $3,
              nombres = $4, apellidos = $5, fecha_nacimiento_cifrada = $6, telefono_cifrado = $7, monto_solicitado = $8,
              metodo = $9, fiador_cliente_id = $10, nota = $11, motivo = NULL, consentimiento_at = $12,
-             consentimiento_version = $13, dispositivo_id = $14, version = version + 1, actualizado = now()
+             consentimiento_version = $13, dispositivo_id = $14, tipo_identificacion = $15, version = version + 1,
+             actualizado = now()
            WHERE id = $1 RETURNING ${COLUMNAS}`,
           [
             id,
@@ -459,6 +476,7 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
             d.consentimiento.at,
             d.consentimiento.version,
             actor.dispositivoId,
+            d.tipo_identificacion,
           ],
         ),
       );

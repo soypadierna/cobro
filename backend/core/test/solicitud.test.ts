@@ -15,17 +15,26 @@ import * as revisionMock from '../../../modules_mock/revision_mock/backend/index
 import * as solicitud from '../../modules/solicitud/index.js';
 import { crearServicio } from '../../modules/solicitud/servicio.js';
 import type { Envio } from '../../modules/solicitud/datos.js';
+import { validarConfig } from '../../modules/solicitud/config.js';
 import { tieneMetadatos } from '../../modules/solicitud/imagen.js';
 import { appPrueba, auth, cfg, cfgM, crearTenantPrueba, login, PASSWORD, poolTenant, type TenantPrueba } from './ayudas.js';
 
 const CONFIG = {
   metodos: ['Efectivo', 'Transferencia'],
-  documentos_requeridos: ['cedula_frente', 'cedula_reverso'],
+  identificaciones: { cedula: ['cedula_frente', 'cedula_reverso'] },
   documentos_opcionales: ['comprobante_ingresos', 'recibo_servicio', 'foto_negocio', 'otro'],
   monto_minimo: 50_000,
   monto_maximo: 2_000_000,
   pais_documento: 'CO',
   pais_telefono: 'CO',
+};
+/** Costa Rica: cédula (frente y reverso) o DIMEX (solo el frente). */
+const CONFIG_CR = {
+  ...CONFIG,
+  identificaciones: { cedula: ['cedula_frente', 'cedula_reverso'], dimex: ['cedula_frente'] },
+  documentos_opcionales: [],
+  pais_documento: 'CR',
+  pais_telefono: 'CR',
 };
 
 const base = { version: '0.1.0', dependsOn: [] as string[] };
@@ -75,6 +84,7 @@ function multipart(contenido: Buffer): { payload: Buffer; headers: Record<string
 describe('módulo solicitud', () => {
   let t: TenantPrueba;
   let otro: TenantPrueba;
+  let cr: TenantPrueba;
   let app: FastifyInstance;
   let analista: string;
   let analista2: string;
@@ -83,12 +93,14 @@ describe('módulo solicitud', () => {
   beforeAll(async () => {
     t = await crearTenantPrueba(undefined, catalogo, undefined, { solicitud: CONFIG });
     otro = await crearTenantPrueba(undefined, catalogo, undefined, { solicitud: CONFIG });
+    cr = await crearTenantPrueba(undefined, catalogo, undefined, { solicitud: CONFIG_CR });
     const c = cfgM();
     const hash = await hashPassword(PASSWORD);
     for (const [usuario, rol] of [['ana', 'analista'], ['beto', 'analista'], ['sara', 'supervisor']] as const) {
       await insertarUsuario(c, t.slug, { usuario, nombre: usuario, rol, passwordHash: hash });
     }
     await insertarUsuario(c, otro.slug, { usuario: 'ana', nombre: 'ana', rol: 'analista', passwordHash: hash });
+    await insertarUsuario(c, cr.slug, { usuario: 'ana', nombre: 'ana', rol: 'analista', passwordHash: hash });
     app = await appPrueba({ cfg: { ...cfg(), COBRO_ENTORNO: 'desarrollo' }, modulos, catalogo });
     analista = (await login(app, t.slug, 'ana')).access;
     analista2 = (await login(app, t.slug, 'beto')).access;
@@ -98,6 +110,7 @@ describe('módulo solicitud', () => {
     await app.close();
     await t.eliminar();
     await otro.eliminar();
+    await cr.eliminar();
   });
 
   const subir = (token: string, id: string, contenido: Buffer) =>
@@ -108,9 +121,14 @@ describe('módulo solicitud', () => {
   });
 
   /** Sube los documentos requeridos y arma un envío válido. */
-  async function envioValido(token: string, cedula: string, extra: Partial<Envio> = {}): Promise<Envio> {
+  async function envioValido(
+    token: string,
+    cedula: string,
+    extra: Partial<Envio> = {},
+    tipos = ['cedula_frente', 'cedula_reverso'],
+  ): Promise<Envio> {
     const docs = [];
-    for (const tipo of ['cedula_frente', 'cedula_reverso']) {
+    for (const tipo of tipos) {
       const img = jpeg(`${tipo}-${randomUUID()}`);
       const id = uuidv7();
       expect((await subir(token, id, img)).statusCode).toBe(201);
@@ -118,6 +136,7 @@ describe('módulo solicitud', () => {
     }
     return {
       id: uuidv7(),
+      tipo_identificacion: 'cedula',
       cedula,
       telefono: '+573001234567',
       nombres: 'Ana María',
@@ -228,6 +247,34 @@ describe('módulo solicitud', () => {
     expect(r.json()).toMatchObject({ codigo: 'solicitud_duplicada' });
   });
 
+  it('Costa Rica: el DIMEX pide solo el frente; la cédula, frente y reverso; formato por tipo', async () => {
+    const anaCr = (await login(app, cr.slug, 'ana')).access;
+    const dimex = () => `1${String(Math.floor(Math.random() * 1e11)).padStart(11, '0')}`;
+    const cedulaCr = () => String(100_000_000 + Math.floor(Math.random() * 8e8));
+    const cr1 = (d: Envio) => ({ ...d, telefono: '+50688887777' });
+
+    const okDimex = await enviar(anaCr, cr1(await envioValido(anaCr, dimex(), { tipo_identificacion: 'dimex' }, ['cedula_frente'])));
+    expect(okDimex.statusCode).toBe(201);
+    const det = await app.inject({ method: 'GET', url: `/m/solicitud/solicitudes/${okDimex.json<{ id: string }>().id}`, headers: auth(anaCr) });
+    expect(det.json()).toMatchObject({ tipoIdentificacion: 'dimex' });
+
+    const sinReverso = await enviar(anaCr, cr1(await envioValido(anaCr, cedulaCr(), {}, ['cedula_frente'])));
+    expect(sinReverso.json()).toMatchObject({ codigo: 'documentos_faltantes' });
+    expect((await enviar(anaCr, cr1(await envioValido(anaCr, cedulaCr())))).statusCode).toBe(201);
+
+    for (const [tipo, cedula] of [['cedula', '12345678'], ['cedula', '0123456789'], ['dimex', '123456789'], ['dimex', '255821601236']] as const) {
+      const r = await enviar(anaCr, cr1(await envioValido(anaCr, cedula, { tipo_identificacion: tipo }, ['cedula_frente'])));
+      expect(r.json<{ codigo: string }>().codigo, `${tipo} ${cedula}`).toBe('cedula_invalida');
+    }
+  });
+
+  it('config: identificaciones por país', () => {
+    expect(() => validarConfig({ ...CONFIG, identificaciones: { dimex: ['cedula_frente'] } })).toThrow(/identificaciones/);
+    expect(() => validarConfig({ ...CONFIG, identificaciones: {} })).toThrow(/identificaciones/);
+    expect(() => validarConfig({ ...CONFIG, documentos_opcionales: ['cedula_reverso'] })).toThrow(/documentos_opcionales/);
+    expect(() => validarConfig(CONFIG_CR)).not.toThrow();
+  });
+
   it('solo cliente nuevo: una cédula que ya es cliente se rechaza', async () => {
     const r = await enviar(analista, await envioValido(analista, CEDULA_CLIENTE));
     expect(r.statusCode).toBe(422);
@@ -247,6 +294,9 @@ describe('módulo solicitud', () => {
       [{ telefono: '3001234567' }, 400],
       [{ telefono: '+50612345678' }, 400], // CR: 8 dígitos, pero 1xxx no es una numeración válida
       [(d) => ({ ...d, telefono: undefined }), 400],
+      [{ cedula: '12345' }, 'cedula_invalida'],
+      [{ tipo_identificacion: 'dimex' }, 'identificacion_no_admitida'], // CO no admite DIMEX
+      [{ tipo_identificacion: 'pasaporte' as never }, 400],
     ];
     for (const [cambio, esperado] of casos) {
       const d = await envioValido(analista, cedulaNueva());
@@ -400,7 +450,8 @@ describe('SolicitudesContract (módulo solicitud, PostgreSQL)', () => {
         conTx((db) =>
           servicio.insertarSinValidar(db, { usuarioId: t.jefeId, dispositivoId: null }, {
             id: uuidv7(),
-            cedula: String(Math.floor(Math.random() * 1e10)),
+            tipo_identificacion: 'cedula',
+            cedula: String(1_000_000_000 + Math.floor(Math.random() * 8e9)),
             telefono: '+573001234567',
             nombres: 'N',
             apellidos: 'A',

@@ -24,13 +24,17 @@ modulos:
   solicitud:
     config:
       metodos: [Efectivo, Transferencia]                 # método de desembolso
-      documentos_requeridos: [cedula_frente, cedula_reverso]
-      documentos_opcionales: [comprobante_ingresos, recibo_servicio, foto_negocio, otro]
+      identificaciones:                                  # tipo de identificación -> imágenes requeridas (ADR-019)
+        cedula: [cedula_frente, cedula_reverso]
+        dimex: [cedula_frente]                           # solo CR: el DIMEX pide solo el frente
+      documentos_opcionales: []                          # p. ej. comprobante_ingresos, recibo_servicio, foto_negocio, otro
       monto_minimo: 50000                                # unidad mínima de la moneda del cliente
       monto_maximo: 2000000
-      pais_documento: CO                                 # extractor de documentos: CO | CR
-      pais_telefono: CO                                  # país por defecto del teléfono: CO | CR
+      pais_documento: CR                                 # extractor y tipos admitidos: CO (cedula) | CR (cedula, dimex)
+      pais_telefono: CR                                  # país por defecto del teléfono: CO | CR
 ```
+
+La moneda es la del cliente (`moneda.codigo` del yaml): el monto se muestra con su símbolo (CRC ₡, COP $). `demo` está en Costa Rica (CRC) y `demo2` en Colombia (COP).
 
 ## 3. Permisos
 
@@ -54,16 +58,18 @@ modulos:
 
 | Tabla | Columnas clave | Sensible | Notas |
 |---|---|---|---|
-| `solicitudes` | `id` (UUIDv7 de la app), `estado`, `cedula_cifrada`, `cedula_hmac`, `fecha_nacimiento_cifrada`, `telefono_cifrado`, `monto_solicitado`, `monto_aprobado`, `metodo`, `fiador_cliente_id`, `consentimiento_at`, `consentimiento_version`, `creado_por`, `version` | Sí | Cédula, fecha y teléfono cifrados (ADR-016). `telefono_cifrado` llega en `002_telefono.sql` y es `NULL` solo en filas previas a ADR-018; `cliente_id` queda en `NULL`. `CHECK monto_aprobado <= monto_solicitado`. Índice único parcial por `cedula_hmac` en estados activos |
+| `solicitudes` | `id` (UUIDv7 de la app), `estado`, `tipo_identificacion` (`cedula` \| `dimex`, `003_tipo_identificacion.sql`), `cedula_cifrada`, `cedula_hmac`, `fecha_nacimiento_cifrada`, `telefono_cifrado`, `monto_solicitado`, `monto_aprobado`, `metodo`, `fiador_cliente_id`, `consentimiento_at`, `consentimiento_version`, `creado_por`, `version` | Sí | Cédula, fecha y teléfono cifrados (ADR-016). `telefono_cifrado` llega en `002_telefono.sql` y es `NULL` solo en filas previas a ADR-018; `cliente_id` queda en `NULL`. `CHECK monto_aprobado <= monto_solicitado`. Índice único parcial por `cedula_hmac` en estados activos |
 | `solicitud_documentos` | `id` (= id del archivo), `tipo`, `origen` (camara/galeria), `gps_cifrado`, `capturado_at`, `sha256`, `ocr_confianza` | Sí | La imagen vive en `archivos` (sin EXIF; se rechaza si lo trae) |
 | `solicitud_eventos` | `de_estado`, `a_estado`, `actor`, `motivo`, `monto`, `at` | No | Append-only |
 
 **Estados:** `enviada → en_revision → aprobada | rechazada | devuelta`, y `devuelta → enviada` al corregir.
 
 **Validación al enviar** (servidor; la app valida lo mismo antes):
+- tipo de identificación presente en la config (`identificacion_no_admitida`);
+- número con el formato del país y tipo (`cedula_invalida`): CR cédula 9 dígitos sin cero inicial, CR DIMEX 11 o 12 dígitos que empiezan en 1, CO 6 a 10 dígitos;
 - la cédula no es de un cliente existente (`cedula_ya_cliente`);
 - teléfono en E.164 y válido para su país (`libphonenumber-js`; si no, 400);
-- documentos requeridos presentes, subidos y con el mismo SHA-256;
+- documentos requeridos por el tipo de identificación presentes, subidos y con el mismo SHA-256;
 - monto en el rango de la config;
 - método de la config;
 - consentimiento aceptado, con fecha y versión del texto;
@@ -74,7 +80,7 @@ Online, un fallo responde 422 con un `codigo`. Por sync (offline), la solicitud 
 
 ### App (local, cifrada con SQLCipher)
 
-- `sol_solicitudes`: borradores y solicitudes propias (estado, montos, teléfono, motivo, versión del servidor). La columna `telefono` se agrega al abrir si falta.
+- `sol_solicitudes`: borradores y solicitudes propias (estado, tipo de identificación, montos, teléfono, motivo, versión del servidor). Las columnas `telefono` y `tipo_identificacion` se agregan al abrir si faltan.
 - `sol_documentos`: la imagen comprimida (BLOB) y su metadato hasta que el servidor confirma el envío. Después se borra el BLOB.
 - **Outbox:** `solicitud.enviar` / `solicitud.reenviar`. El `ParticipanteSolicitudes` sube los documentos (PUT idempotente por id) antes de cada operación. El estado vuelve al creador por `/sync/pull` (cambios con `destinatario`). El servidor gana.
 - Las imágenes **nunca** se guardan en la galería ni en carpetas públicas. Los temporales de la cámara se borran.
@@ -90,20 +96,22 @@ Online, un fallo responde 422 con un `codigo`. Por sync (offline), la solicitud 
 | GET | `/solicitudes` | ver_propias o ver_todas | lista (sin cédula) |
 | GET | `/solicitudes/:id` | ver_propias o ver_todas | detalle con cédula descifrada; lectura auditada |
 | GET | `/documentos/:id/contenido` | ver_propias o ver_todas | imagen, `no-store`; descarga auditada |
-| POST | `/ocr` | crear o corregir | proxy al servicio interno `ocr` (Tesseract `spa` + zxing) |
+| POST | `/ocr` | crear o corregir | proxy al servicio interno `ocr` (Tesseract `spa` en tres pasadas + zxing + rostro), espera hasta 45 s |
 
 Nada sensible en URLs: la cédula va en el cuerpo. Ver solicitudes ajenas sin `ver_todas` responde 404.
 
 ## 7. UI
 
 - `/solicitudes`: "Solicitudes", la lista propia con su estado. Sincroniza al abrir.
-- `/solicitudes/nueva`: modal "Nueva solicitud" (solo cliente nuevo, ADR-018). Capturas en `docs/capturas/{android,windows}_{sin_imagenes,cargado,desplegado}.png`:
-  - **Zona de carga:** vacía ("Subir imágenes · Cédula por ambos lados") o con miniaturas en fila horizontal (tipo editable, quitar, "+" para agregar).
-  - **Estado de la lectura** bajo las miniaturas: leyendo (spinner), correcta, dudosa (con los campos a revisar) o fallida.
-  - **Tarjeta del solicitante:** avatar con el rostro recortado del carnet (o ícono), nombre en una línea (se desvanece solo si no cabe) y cédula con espacios por país (CO de a miles: `1 234 567 890`; CR `1 1234 0567`). Plegada por defecto; se despliega sola si la lectura no es correcta. Desplegada: nombres/apellidos, número de cédula y nacimiento (selector de fecha). Un dato dudoso queda resaltado hasta que el usuario lo toca y sale del campo.
+- `/solicitudes/nueva` y `/solicitudes/:id/corregir`: hoja estilo iOS "Nueva solicitud" (`CobroPaginaHoja`; solo cliente nuevo, ADR-018). Capturas en `docs/capturas/{android,windows}_{sin_imagenes,cargado,visor,fecha,desplegado,enviada}.png` (espécimen ficticio):
+  - **Zona de carga:** vacía ("Subir imágenes · Cédula por ambos lados") o con miniaturas en fila horizontal. El título es el tipo de identificación (Cédula / DIMEX). Tocar una miniatura muestra la imagen; la X la quita. El "+" desaparece cuando el documento está completo y no hay opcionales.
+  - **Lado de cada imagen:** provisional (el primero que falte) y corregido por la lectura (la MRZ indica reverso). Si ese lado ya lo tenía otra imagen, se intercambian.
+  - **Estado de la lectura** bajo las miniaturas: leyendo (spinner), correcta, dudosa (con los campos a revisar) o fallida, más lo que falte.
+  - **Tarjeta del solicitante:** avatar con el rostro recortado del carnet (o ícono), nombre en una línea (se desvanece solo si no cabe) y número con espacios por país (CO de a miles: `1 234 567 890`; CR `1 1234 0567`). Plegada por defecto; se despliega sola si la lectura no es correcta. Desplegada: nombres/apellidos, "Documento" (si la config tiene más de un tipo), número (con error si no tiene el formato) y nacimiento (hoja con ruedas). Un dato dudoso queda resaltado hasta que el usuario lo toca y sale del campo.
   - Si la cédula ya es cliente: "Esta cédula ya está registrada como cliente" y no se puede enviar.
   - **Teléfono** obligatorio: bandera + prefijo (CO/CR, por defecto `pais_telefono`), formato mientras se escribe.
-  - Monto con formato de la moneda y rango; filas Método, Fiador (bloqueado con el motivo si no es apto) y Nota (≤ 500, en hoja aparte).
+  - Monto con el símbolo de la moneda; el rango solo aparece como error si queda fuera. Filas Método, Fiador (hoja; bloqueado con el motivo si no es apto) y Nota (≤ 500, hoja).
+  - Todos los campos usan el mismo estilo (`CobroCajaCampo`: etiqueta pequeña arriba, valor debajo, error dentro).
   - Consentimiento obligatorio. "Enviar a revisión" se habilita solo cuando todo es válido.
 - `/solicitudes/:id`: detalle con estado, motivo y montos. Si está devuelta: "Corregir y reenviar".
 
@@ -111,19 +119,27 @@ Nada sensible en URLs: la cédula va en el cuerpo. Ver solicitudes ajenas sin `v
 
 - **Android:**
   - Escáner de documentos de ML Kit (con respaldo a la cámara del sistema) o galería.
-  - Lectura offline con ML Kit: códigos (PDF417, QR) y texto.
+  - Lectura offline con ML Kit: códigos (PDF417, QR), texto y rostro.
+- **iOS** (preparado, sin verificar en un equipo): cámara del sistema o galería, y lectura con ML Kit en el equipo. `Info.plist` con los textos de cámara, fotos y ubicación; mínimo iOS 15.5 (`app/ios/Podfile`).
 - **Windows:** solo elegir archivo; la lectura la hace el servicio `ocr` vía `POST /m/solicitud/ocr`.
-- **Compresión:** lado mayor ≤ 1600 px, JPEG calidad 75, sin EXIF/ICC/XMP, orientación aplicada.
+- **Imagen:** se decodifica una vez y se aplica la orientación.
+  - Para leer: versión en memoria de lado ≤ 2400 px, JPEG 92. Nunca se guarda ni se envía.
+  - Para guardar y enviar: lado ≤ 1600 px, JPEG 75, sin EXIF/ICC/XMP.
 - **Por documento:** tipo, origen, hora de captura, SHA-256, confianza del OCR y GPS si el usuario lo permite.
-- **Rostro (avatar):** Android con ML Kit Face Detection; Windows con el `rostro` que devuelve el servicio `ocr` (OpenCV Haar). Se recorta en memoria (cuadrado de 192 px) y no se guarda ni se envía.
-- **Orden de extracción:** códigos de barras y MRZ primero; luego OCR + expresiones regulares (`ExtractorDocumento`, uno por país).
+- **Rostro (avatar):** ML Kit Face Detection en Android/iOS; en Windows, el `rostro` que devuelve el servicio `ocr` (OpenCV Haar). Se recorta en memoria (cuadrado de 192 px) y no se guarda ni se envía.
+- **Servicio `ocr`:** tres pasadas de Tesseract en paralelo (`gris`, `adaptativa`, `clahe`) devueltas en `pasadas`. Así se leen carnets con fondo de líneas o poco contraste.
+- **Extracción** (`ExtractorDocumento`, uno por país). Devuelve campos, tipo de identificación y lado.
+  - Códigos de barras y MRZ primero; luego OCR + expresiones regulares.
+  - Cada pasada se extrae por separado y, por campo, gana la de mayor confianza. Si dos pasadas leen lo mismo, la confianza sube a 0.85.
+  - Un valor que sale solo del OCR no pasa de 0.79: se pide revisarlo.
+  - Una lectura nueva no pisa un campo autollenado con más confianza ni lo escrito por el usuario. Si el valor es el mismo sin tildes, se queda el que las trae.
 
-| País | Verificado | Genérico (pendiente de verificar con documentos reales) |
+| País | Documento | Qué se lee |
 |---|---|---|
-| CO | MRZ TD1 (ICAO 9303) probada con el espécimen ICAO en ML Kit y Tesseract. La fecha la protege un dígito de control; nombres y apellidos no tienen dígito y llevan la confianza del OCR de su línea (Tesseract leyó "MARIA" como "MARTA": se marca para revisión). Con la imagen comprimida, Tesseract lee la MRZ de forma irregular: a veces los dígitos de control la descartan y nombres y fecha se escriben a mano. Pendiente: segunda pasada del servidor sobre las líneas MRZ con lista blanca `A-Z0-9<` | Número de cédula por regex sobre OCR y contenido de PDF417/QR. Siempre se marca para revisión |
-| CR | — | Número de cédula de 9 dígitos por regex. Fecha genérica |
-
-No se inventaron formatos de códigos de barras: el contenido del PDF417 de la cédula colombiana no se decodifica campo a campo hasta verificarlo con documentos reales.
+| CO | Cédula | MRZ TD1 (ICAO 9303) probada con el espécimen ICAO en ML Kit y Tesseract: fecha con dígito de control; nombres y apellidos con la confianza de su línea. Número por regex sobre OCR y contenido de PDF417/QR, siempre para revisión. El PDF417 no se decodifica campo a campo hasta verificarlo con documentos reales |
+| CR | Cédula (TSE), frente | Verificado con cédulas reales. Número `1 2345 0678`; etiquetas "Nombre:", "1°Apellido:", "2°Apellido:", "F. Nac: dd/mm/aaaa". Un solo apellido leído se marca para revisión |
+| CR | Cédula (TSE), reverso | Verificado. MRZ TD1 `IDCRI` + número de 9 (dígito de control, con corrección de dígitos del OCR) y "Nombre:" con el nombre completo, que completa los nombres truncados de la MRZ y devuelve la Ñ. El QR no se decodifica (contenido no documentado) |
+| CR | DIMEX, frente | Verificado con un DIMEX real. Sin código ni MRZ: "Apellidos" y "Nombre" con el valor en la línea siguiente, "Documento No." de 11 o 12 dígitos, "F.nac dd mm aaaa". Se reconoce por "Migración", "Extranjería", "DIMEX" o "Residente" |
 
 ## 8. Seguridad y privacidad
 
@@ -145,16 +161,27 @@ No se inventaron formatos de códigos de barras: el contenido del PDF417 de la c
   - permisos y aislamiento entre clientes;
   - sync offline.
 - `modules/solicitud/test/solicitud_test.dart`:
-  - MRZ (espécimen ICAO) y extractores CO/CR;
+  - MRZ (espécimen ICAO) y extractores CO/CR: cédula CR (frente y reverso) y DIMEX con datos inventados, pasadas que coinciden;
+  - config: orden de los tipos de identificación; formato del número por país y tipo;
   - formato de montos, cédula por país y teléfono;
   - recorte del rostro;
   - compresión sin EXIF;
   - manifiesto;
-  - formulario: lectura dudosa, confirmación, avatar, teléfono, cédula que ya es cliente y fiador bloqueado.
+  - formulario: lectura dudosa, lado corregido por la lectura, visor de imagen, confirmación, avatar, teléfono, cédula que ya es cliente y fiador bloqueado.
+- `modules/solicitud/test/cedulas_reales_test.dart`: corre `ExtractorCostaRica` sobre las lecturas del servidor de documentos reales. Se salta si no existe la carpeta.
+
+### Documentos reales (solo en el equipo de desarrollo)
+
+`modules/solicitud/test/cedulas_reales/` está ignorada por git (su propio `.gitignore`) y **nunca se versiona**: contiene datos personales. Guarda las imágenes (`<nombre>.jpg`), la lectura del servidor (`<nombre>.servidor.json`) y lo esperado (`esperado.json`: `{nombre: {identificacion, lado, campos}}`). La prueba solo imprime campos y confianzas, nunca los valores. Para regenerar una lectura con el servicio `ocr` local (sin puertos publicados): la imagen entra por stdin de `docker exec`, así no queda copia en el contenedor.
+
+```bash
+docker exec -i cobro-ocr-1 python3 -c "import sys,urllib.request as u; print(u.urlopen(u.Request('http://localhost:8080/procesar', sys.stdin.buffer.read()), timeout=120).read().decode())" \
+  < modules/solicitud/test/cedulas_reales/cr1_frente.jpg > modules/solicitud/test/cedulas_reales/cr1_frente.servidor.json
+```
 
 ### E2E (solo desarrollo)
 
-`app/integration_test/solicitud_e2e_test.dart` corre la app real contra la API local con el usuario `e2e` (`DEV_E2E_PASSWORD` en `infra/.env`): login, menú, dos imágenes inyectadas desde archivo (sin el diálogo nativo), lectura, corrección de datos con una cédula nueva al azar, teléfono, monto, método, consentimiento y envío. Guarda las capturas `<plataforma>_{login,inicio,sin_imagenes,cargado,desplegado,enviada}.png` (y `fallo.png` si algo no aparece). Las imágenes son `especimen_frente_rostro.jpg` (espécimen ICAO con un rostro) y `especimen_reverso.jpg`. Requiere el build `clients/dev/demo.yaml` (API en `http://localhost:3000`).
+`app/integration_test/solicitud_e2e_test.dart` corre la app real contra la API local con el usuario `e2e` (`DEV_E2E_PASSWORD` en `infra/.env`): login, menú, dos imágenes inyectadas desde archivo (sin el diálogo nativo), lectura (espera cada miniatura), visor de imagen, sin "+" con el documento completo, corrección de datos con una cédula CR nueva al azar, fecha en la hoja de ruedas, teléfono +506, monto en colones, método, consentimiento y envío (espera el aviso y que la hoja se cierre). Guarda las capturas `<plataforma>_{login,inicio,sin_imagenes,leido,visor,cargado,fecha,desplegado,enviada}.png` (y `fallo.png` si algo no aparece). Las imágenes son `especimen_frente_rostro.jpg` (espécimen ICAO con un rostro) y `especimen_reverso.jpg`. Requiere el build `clients/dev/demo.yaml` (API en `http://localhost:3000`).
 
 **Windows** (lectura del servidor). El tool de Flutter busca `cobro.exe`:
 
@@ -180,4 +207,4 @@ adb pull /sdcard/Download/cobro_capt/. <carpeta>
 - [x] Solo importa `cobro_core` y paquetes de terceros.
 - [x] Quitar `revision_mock` deja el build válido; quitar `clientes_mock` falla con mensajes claros (`tools/test/build_client_test.dart`).
 - [x] `flutter analyze`, `flutter test`, `tsc` y `vitest` en verde.
-- [x] `CONTRACTS.md`, ADR-016, ADR-018 y este archivo.
+- [x] `CONTRACTS.md`, ADR-016, ADR-018, ADR-019 y este archivo.

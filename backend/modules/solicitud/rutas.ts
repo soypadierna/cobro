@@ -155,7 +155,7 @@ export function rutasSolicitud(app: FastifyInstance, ctx: ModuleContext, servici
         method: 'POST',
         headers: { 'Content-Type': mime },
         body: contenido,
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(45_000),
       });
     } catch {
       throw new ErrorContrato('ocr_no_disponible', 'El servicio de OCR no está disponible', 502);

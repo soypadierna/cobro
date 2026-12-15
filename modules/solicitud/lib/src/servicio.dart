@@ -9,7 +9,7 @@ import 'almacen.dart';
 class ConfigSolicitud {
   const ConfigSolicitud({
     required this.metodos,
-    required this.documentosRequeridos,
+    required this.identificaciones,
     required this.documentosOpcionales,
     required this.montoMinimo,
     required this.montoMaximo,
@@ -18,7 +18,14 @@ class ConfigSolicitud {
   });
 
   final List<String> metodos;
-  final List<String> documentosRequeridos;
+
+  /// Tipo de identificación -> imágenes requeridas (p. ej. dimex: solo el frente). ADR-019.
+  /// En orden canónico ([ordenIdentificaciones]): el primero es el tipo por defecto.
+  final Map<String, List<String>> identificaciones;
+
+  /// Orden de los tipos conocidos. La config llega de un jsonb, que no conserva el orden de las
+  /// claves ("dimex" saldría antes que "cedula").
+  static const ordenIdentificaciones = ['cedula', 'dimex'];
   final List<String> documentosOpcionales;
   final BigInt montoMinimo;
   final BigInt montoMaximo;
@@ -27,19 +34,35 @@ class ConfigSolicitud {
   /// País por defecto del teléfono (modulos.solicitud.config.pais_telefono).
   final String paisTelefono;
 
-  List<String> get tiposDocumento => [...documentosRequeridos, ...documentosOpcionales];
+  /// Imágenes requeridas para un tipo de identificación (el primero admitido si no se conoce).
+  List<String> requeridos(String? identificacion) =>
+      identificaciones[identificacion] ?? identificaciones.values.firstOrNull ?? const [];
+
+  /// Imágenes de identificación de cualquier tipo (frente, reverso).
+  List<String> get documentosIdentificacion => {for (final v in identificaciones.values) ...v}.toList();
+
+  List<String> get tiposDocumento => [...documentosIdentificacion, ...documentosOpcionales];
 
   /// Null si falta o es inválida (la app no permite crear solicitudes sin config).
   static ConfigSolicitud? desdeJson(Map<String, dynamic> j) {
     List<String>? lista(String k) => (j[k] as List<dynamic>?)?.map((e) => e.toString()).toList();
     final metodos = lista('metodos');
-    final req = lista('documentos_requeridos');
+    final ids = j['identificaciones'];
     final min = j['monto_minimo'];
     final max = j['monto_maximo'];
-    if (metodos == null || metodos.isEmpty || req == null || min is! num || max is! num) return null;
+    if (metodos == null || metodos.isEmpty || ids is! Map || ids.isEmpty || min is! num || max is! num) return null;
+    int orden(String k) {
+      final i = ordenIdentificaciones.indexOf(k);
+      return i < 0 ? ordenIdentificaciones.length : i;
+    }
+
+    final claves = [for (final k in ids.keys) k.toString()]..sort((a, b) => orden(a).compareTo(orden(b)));
     return ConfigSolicitud(
       metodos: metodos,
-      documentosRequeridos: req,
+      identificaciones: {
+        for (final k in claves)
+          if (ids[k] is List) k: [for (final t in ids[k] as List) t.toString()],
+      },
       documentosOpcionales: lista('documentos_opcionales') ?? const [],
       montoMinimo: BigInt.from(min),
       montoMaximo: BigInt.from(max),
@@ -55,6 +78,7 @@ enum ResultadoEnvio { enviada, pendienteEnvio }
 /// Arma el cuerpo de envío desde las tablas locales (también lo usa el sync).
 Map<String, Object?> envioJson(SolicitudLocal s, List<DocumentoLocal> docs) => {
       'id': s.id,
+      'tipo_identificacion': s.tipoIdentificacion,
       'cedula': s.cedula,
       'telefono': s.telefono,
       'nombres': s.nombres,

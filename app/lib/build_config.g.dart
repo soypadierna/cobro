@@ -3,10 +3,10 @@
 import 'package:cobro_core/cobro_core.dart';
 
 const buildConfig = BuildConfig(
-  serverUrl: 'https://localhost',
+  serverUrl: 'http://localhost:3000',
   tenantSlug: 'demo',
   appName: 'Cobro Demo',
   logoAsset: 'assets/branding/logo.png',
-  moneda: Moneda(codigo: 'COP', decimales: 0),
+  moneda: Moneda(codigo: 'CRC', decimales: 0),
   themeOverrides: {},
 );

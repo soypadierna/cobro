@@ -152,7 +152,70 @@ void main() {
     expect(quitar, 1);
     await tester.tap(find.byTooltip('Agregar imagen'));
     expect(agregar, 2);
+
+    // Documento completo: sin botón "+".
+    await montar(
+      tester,
+      CobroZonaCarga(
+        titulo: 'Subir imágenes',
+        alAgregar: () => agregar++,
+        etiquetaAgregar: 'Agregar imagen',
+        mostrarAgregar: false,
+        elementos: [
+          const CobroMiniaturaCarga(imagen: SizedBox(), etiqueta: 'Frente', etiquetaQuitar: 'Quitar Frente'),
+        ],
+      ),
+    );
+    expect(find.byTooltip('Agregar imagen'), findsNothing);
     semantica.dispose();
+  });
+
+  testWidgets('hojas: opciones y selector de fecha devuelven lo elegido; cerrar devuelve null', (tester) async {
+    late BuildContext ctx;
+    await tester.pumpWidget(MaterialApp(
+      theme: construirTemaCobro(),
+      home: Builder(builder: (c) {
+        ctx = c;
+        return const SizedBox();
+      }),
+    ));
+    final opcion = mostrarCobroHojaOpciones<String>(
+      ctx,
+      titulo: 'Método',
+      opciones: const [CobroOpcionHoja(valor: 'e', etiqueta: 'Efectivo'), CobroOpcionHoja(valor: 't', etiqueta: 'Transferencia')],
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Método'), findsOneWidget);
+    await tester.tap(find.text('Transferencia'));
+    await tester.pumpAndSettle();
+    expect(await opcion, 't');
+
+    final fecha = mostrarCobroSelectorFecha(
+      ctx,
+      titulo: 'Nacimiento',
+      etiquetaListo: 'Listo',
+      inicial: DateTime(1990, 5, 17),
+      primera: DateTime(1900),
+      ultima: DateTime(2026),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('hoja.fecha')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('hoja.listo')));
+    await tester.pumpAndSettle();
+    expect(await fecha, DateTime(1990, 5, 17));
+
+    final cerrada = mostrarCobroSelectorFecha(
+      ctx,
+      titulo: 'Nacimiento',
+      etiquetaListo: 'Listo',
+      inicial: DateTime(1990, 5, 17),
+      primera: DateTime(1900),
+      ultima: DateTime(2026),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip(TextosCore.cerrar));
+    await tester.pumpAndSettle();
+    expect(await cerrada, isNull);
   });
 
   testWidgets('CobroTextoDesvanecido: solo se desvanece si no cabe', (tester) async {
@@ -208,7 +271,7 @@ void main() {
         pais: 'CR',
         prefijo: '+506',
         controller: c,
-        pista: 'Teléfono',
+        etiqueta: 'Teléfono',
         etiquetaPais: 'País del teléfono',
         alTocarPais: () => pais++,
       ),

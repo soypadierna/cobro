@@ -11,6 +11,12 @@ abstract final class TextosSolicitud {
   static const yaEsCliente = 'Esta cédula ya está registrada como cliente';
   static const subirImagenes = 'Subir imágenes';
   static const cedulaAmbosLados = 'Cédula por ambos lados';
+  static const dimexFrente = 'DIMEX: solo el frente';
+  static const documento = 'Documento';
+  static const identificaciones = {'cedula': 'Cédula', 'dimex': 'DIMEX'};
+  static String identificacion(String t) => identificaciones[t] ?? t;
+  static String numeroIdentificacion(String t) => t == 'dimex' ? 'Número de DIMEX' : cedula;
+  static const numeroInvalido = 'Número inválido para este documento';
   static const agregarDocumento = 'Agregar imagen';
   static String faltan(List<String> tipos) => 'Falta: ${tipos.join(', ')}';
   static const tituloCedula = 'Cédula';
@@ -50,7 +56,7 @@ abstract final class TextosSolicitud {
   static const telefonoInvalido = 'Número inválido para este país';
   static const paises = {'CO': 'Colombia', 'CR': 'Costa Rica'};
   static const monto = 'Monto solicitado';
-  static String rangoMonto(String min, String max) => 'Entre $min y $max';
+  static String rangoMonto(String min, String max) => 'Debe estar entre $min y $max';
   static const metodo = 'Método';
   static const fiador = 'Fiador';
   static const ninguno = 'Ninguno';

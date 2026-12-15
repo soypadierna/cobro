@@ -126,6 +126,8 @@ corrige el creador). Cada transición deja un evento con sus valores (monto, mot
 `DetalleSolicitud` trae la cédula, la fecha de nacimiento y el teléfono (E.164; `null` solo en
 solicitudes previas a ADR-018) descifrados: quien los muestre por la API exige permiso y audita la
 lectura.
+`DetalleSolicitud.tipoIdentificacion` es `'cedula' | 'dimex'` (ADR-019; las filas previas quedan
+en `'cedula'`).
 
 **Batería:** `bateriaSolicitudes(nombre, crear)`. El arnés sabe crear una solicitud `enviada`.
 

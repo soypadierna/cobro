@@ -282,8 +282,10 @@ class CobroSegmentado<T> extends StatelessWidget {
   }
 }
 
-/// Campo de texto (alto 64, radio 24, sin borde). [aviso] marca un dato dudoso (p. ej. baja
-/// confianza del OCR) sin bloquear; [error] sí indica un valor inválido.
+/// Campo de texto con el estilo de todos los campos (el de "Número de cédula"): caja de radio 20,
+/// etiqueta pequeña arriba y el valor abajo, sin bordes. [aviso] marca un dato dudoso (p. ej. baja
+/// confianza del OCR) sin bloquear; [error] sí indica un valor inválido. [fondo]: color de la caja
+/// (por defecto superficie; dentro de una tarjeta de superficie, el fondo).
 class CobroCampo extends StatelessWidget {
   const CobroCampo({
     super.key,
@@ -309,6 +311,8 @@ class CobroCampo extends StatelessWidget {
     this.sufijo,
     this.focusNode,
     this.pista,
+    this.fondo,
+    this.capitalizacion = TextCapitalization.none,
   });
 
   final String etiqueta;
@@ -333,49 +337,59 @@ class CobroCampo extends StatelessWidget {
   final Widget? sufijo;
   final FocusNode? focusNode;
 
-  /// Placeholder. Con pista, la etiqueta queda siempre arriba (pequeña).
+  /// Placeholder del valor.
   final String? pista;
+  final Color? fondo;
+  final TextCapitalization capitalizacion;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = t.colores;
     final conAviso = aviso != null && error == null;
-    return TextFormField(
-      controller: controller,
-      initialValue: controller == null ? valorInicial : null,
-      focusNode: focusNode,
-      onChanged: alCambiar,
-      onFieldSubmitted: alEnviar,
-      validator: validador,
-      keyboardType: lineas > 1 ? TextInputType.multiline : teclado,
-      inputFormatters: formateadores,
-      textInputAction: accionTeclado,
-      autofillHints: autocompletar,
-      obscureText: oculto,
-      enabled: habilitado,
-      readOnly: soloLectura,
-      maxLength: maxLargo,
-      minLines: lineas > 1 ? lineas : null,
-      maxLines: oculto ? 1 : (lineas > 1 ? null : 1),
-      style: t.tipografia.cuerpo.copyWith(color: habilitado ? c.texto : c.textoSecundario),
-      cursorColor: c.primario,
-      decoration: InputDecoration(
-        labelText: etiqueta,
-        hintText: pista,
-        hintStyle: pista == null ? null : t.tipografia.cuerpo.copyWith(color: c.textoSecundario),
-        floatingLabelBehavior: pista == null ? null : FloatingLabelBehavior.always,
-        errorText: error,
-        helperText: conAviso ? aviso : ayuda,
-        helperMaxLines: 3,
-        errorMaxLines: 3,
-        helperStyle: conAviso ? t.tipografia.secundario.copyWith(color: c.advertencia) : null,
-        prefixText: prefijo,
-        prefixStyle: t.tipografia.cuerpo.copyWith(color: c.textoSecundario),
-        suffixIcon:
-            sufijo ??
-            (conAviso ? Icon(Icons.error_outline_rounded, color: c.advertencia, semanticLabel: 'Revisar') : null),
-        alignLabelWithHint: lineas > 1,
+    final estiloValor = t.tipografia.cuerpo.copyWith(color: habilitado ? c.texto : c.textoSecundario);
+    return CobroCajaCampo(
+      etiqueta: etiqueta,
+      fondo: fondo,
+      dudoso: conAviso,
+      child: TextFormField(
+        controller: controller,
+        initialValue: controller == null ? valorInicial : null,
+        focusNode: focusNode,
+        onChanged: alCambiar,
+        onFieldSubmitted: alEnviar,
+        validator: validador,
+        keyboardType: lineas > 1 ? TextInputType.multiline : teclado,
+        inputFormatters: formateadores,
+        textInputAction: accionTeclado,
+        autofillHints: autocompletar,
+        textCapitalization: capitalizacion,
+        obscureText: oculto,
+        enabled: habilitado,
+        readOnly: soloLectura,
+        maxLength: maxLargo,
+        minLines: lineas > 1 ? lineas : null,
+        maxLines: oculto ? 1 : (lineas > 1 ? null : 1),
+        style: estiloValor,
+        cursorColor: c.primario,
+        decoration: decoracionSinCaja(
+          pista: pista,
+          estiloPista: t.tipografia.cuerpo.copyWith(color: c.textoTerciario),
+        ).copyWith(
+          errorText: error,
+          helperText: conAviso ? aviso : ayuda,
+          helperMaxLines: 3,
+          errorMaxLines: 3,
+          helperStyle: t.tipografia.nota.copyWith(color: conAviso ? c.advertencia : c.textoSecundario),
+          errorStyle: t.tipografia.nota.copyWith(color: c.error),
+          counterText: '',
+          prefixText: prefijo,
+          prefixStyle: estiloValor,
+          suffixIcon:
+              sufijo ??
+              (conAviso ? Icon(Icons.error_outline_rounded, color: c.advertencia, semanticLabel: 'Revisar') : null),
+          suffixIconConstraints: BoxConstraints.tight(Size.square(t.medidas.icono)),
+        ),
       ),
     );
   }
@@ -665,91 +679,6 @@ class CobroMensaje extends StatelessWidget {
             SizedBox(width: t.espacios.sm),
             Expanded(
               child: Text(texto, style: t.tipografia.secundario.copyWith(color: c.texto)),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Opción de [mostrarCobroHojaOpciones].
-class CobroOpcionHoja<T> {
-  const CobroOpcionHoja({required this.valor, required this.etiqueta, this.icono, this.inicio, this.detalle});
-  final T valor;
-  final String etiqueta;
-  final IconData? icono;
-
-  /// En lugar de [icono]: un widget al inicio (p. ej. [CobroBandera]).
-  final Widget? inicio;
-  final String? detalle;
-}
-
-/// Hoja inferior con una lista de opciones. Devuelve la elegida o null.
-Future<T?> mostrarCobroHojaOpciones<T>(
-  BuildContext context, {
-  required List<CobroOpcionHoja<T>> opciones,
-  String? titulo,
-}) {
-  // Sin esto, al cerrar la hoja el foco vuelve al último campo y reabre el teclado.
-  FocusManager.instance.primaryFocus?.unfocus();
-  return showModalBottomSheet<T>(
-    context: context,
-    useSafeArea: true,
-    builder: (context) {
-      final t = context.tokens;
-      return Padding(
-        padding: EdgeInsets.fromLTRB(t.espacios.margenPantalla, 0, t.espacios.margenPantalla, t.espacios.l),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (titulo != null)
-              Padding(
-                padding: EdgeInsets.only(bottom: t.espacios.s),
-                child: Text(titulo, style: t.tipografia.titulo.copyWith(color: t.colores.texto)),
-              ),
-            for (final o in opciones) _FilaHoja(opcion: o, alTocar: () => Navigator.of(context).pop(o.valor)),
-          ],
-        ),
-      );
-    },
-  );
-}
-
-class _FilaHoja extends StatelessWidget {
-  const _FilaHoja({required this.opcion, required this.alTocar});
-  final CobroOpcionHoja<Object?> opcion;
-  final VoidCallback alTocar;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final c = t.colores;
-    return InkWell(
-      onTap: alTocar,
-      borderRadius: t.radios.bordeM,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: t.medidas.alturaFila),
-        child: Row(
-          children: [
-            if (opcion.inicio != null) ...[
-              opcion.inicio!,
-              SizedBox(width: t.espacios.m),
-            ] else if (opcion.icono != null) ...[
-              Icon(opcion.icono, color: c.texto, size: t.medidas.icono),
-              SizedBox(width: t.espacios.m),
-            ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(opcion.etiqueta, style: t.tipografia.cuerpo.copyWith(color: c.texto)),
-                  if (opcion.detalle != null)
-                    Text(opcion.detalle!, style: t.tipografia.secundario.copyWith(color: c.textoSecundario)),
-                ],
-              ),
             ),
           ],
         ),
