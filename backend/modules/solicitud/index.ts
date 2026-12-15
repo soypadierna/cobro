@@ -1,5 +1,5 @@
 import type { FastifyInstance, ModuleContext } from '../../core/src/sdk.js';
-import { validarConfig } from './config.js';
+import { configDeclarada, validarConfig } from './config.js';
 import { rutasSolicitud } from './rutas.js';
 import { crearServicio } from './servicio.js';
 import { crearManejadorSync } from './sync.js';
@@ -17,3 +17,4 @@ export async function registerModule(app: FastifyInstance, ctx: ModuleContext): 
 }
 
 export { validarConfig };
+export const config = configDeclarada;

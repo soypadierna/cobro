@@ -68,7 +68,7 @@ describe('rol migrador (ADR-014)', () => {
     expect(r.rows[0]!.dueno).toBe(cfgM().MIGRADOR_USER);
   });
 
-  it('tenant_modules.config y la moneda se guardan desde el yaml; actualizar-cliente los cambia', async () => {
+  it('la config del yaml es semilla: actualizar-cliente cambia la moneda, la config solo con --forzar-config', async () => {
     const pool = poolMigrador(cfgM());
     const leer = async () =>
       (
@@ -85,6 +85,9 @@ describe('rol migrador (ADR-014)', () => {
     });
     const datos = leerCliente({ CLIENTES_DIR: dir }, t.slug, catalogo, backends);
     await actualizarTenant(cfgM(), datos);
+    // ADR-022: la config ya la edita el cliente; el yaml no la pisa.
+    expect(await leer()).toEqual({ config: { limite: 3 }, moneda_codigo: 'CRC', moneda_decimales: 2 });
+    await actualizarTenant(cfgM(), datos, { forzarConfig: true });
     expect(await leer()).toEqual({ config: { limite: 7 }, moneda_codigo: 'CRC', moneda_decimales: 2 });
     await pool.end();
   });

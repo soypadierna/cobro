@@ -177,7 +177,7 @@ Formato: contexto, decisión y consecuencias. Una ADR aceptada no se edita: se r
   - Scripts: `infra/scripts/{migrar,crear-cliente,actualizar-cliente,cambiar-password}.sh`.
 - **La API** recibe en compose una lista explícita de variables (sin `env_file`): ni `POSTGRES_*` ni `MIGRADOR_*`. Su esquema de configuración (`cargarConfig`) no las define. En runtime solo usa `cobro_api_control` (SELECT en `tenants` y `tenant_modules`) y el rol de cada cliente. La retención también usa el rol de cada cliente.
 - **Restore:** recrea las bases a nombre del migrador (`createdb -O`, `pg_restore --role`), re-aplica su contraseña y le da `ADMIN` sobre los roles de la plataforma. Después se corre `migrar`.
-- **Config por cliente:** el yaml del cliente declara `moneda: {codigo, decimales}` y `modulos.<id>.config`. `crear-cliente`/`actualizar-cliente` guardan la moneda en `tenants.moneda_codigo/moneda_decimales` y la config en `tenant_modules.config` (jsonb, validada por `validarConfig` del backend del módulo). La API la entrega en `/me` (`config_modulos`, `moneda`). La moneda también va embebida en `BuildConfig`.
+- **Config por cliente** (actualizado por ADR-022: el yaml es la semilla y lo editado vive en la base del cliente): el yaml del cliente declara `moneda: {codigo, decimales}` y `modulos.<id>.config`. `crear-cliente`/`actualizar-cliente` guardan la moneda en `tenants.moneda_codigo/moneda_decimales` y la config en `tenant_modules.config` (jsonb, validada por `validarConfig` del backend del módulo). La API la entrega en `/me` (`config_modulos`, `moneda`). La moneda también va embebida en `BuildConfig`.
 - **Permisos por defecto:** `module.yaml` puede declarar `default_roles: {rol: [permisos]}`. Un permiso nuevo se asigna a `jefe` y a esos roles. Si después se le quita a un rol, no vuelve a asignarse.
 
 **Consecuencias.**
@@ -371,3 +371,25 @@ Formato: contexto, decisión y consecuencias. Una ADR aceptada no se edita: se r
 - `dartcv4` descarga en el build el OpenCV precompilado de su autor (GitHub releases) sin fijar hash; el paquete va con versión fija en `pubspec.lock`. El APK crece por las librerías nativas de OpenCV.
 - Preparar en el equipo agrega ~0,1–0,3 s más dos lecturas de ML Kit para la orientación.
 
+---
+
+## ADR-022 — Configuración por módulo con esquema declarativo
+
+**Contexto.** La config de cada módulo salía del yaml del cliente y `actualizar-cliente` la pisaba en cada corrida. Se pidió que el jefe la edite (`PUT /config/modulos/:id`), con un esquema que diga cómo mostrar y validar cada campo y quién puede cambiarlo. La API solo puede leer la base de control (ADR-014), donde vivía la config.
+
+**Decisión.**
+- **Esquema declarativo** en el core (`backend/core/src/modules/config_declarada.ts`, exportado en el SDK): `declararConfig(forma, meta, reglas)`. `forma` es un `z.object` con el tipo de cada campo. `meta` trae por campo `etiqueta`, `descripcion`, `control` (`lista` | `numero` | `moneda` | `seleccion` | `interruptor`), `defecto`, `editor` (`jefe` | `superadmin`) y, para selección, `opciones` fijas o `{campo}` (las da otra lista, p. ej. `metodo_por_defecto` sale de `metodos`). `reglas` son validaciones entre campos. No arranca si un campo no tiene metadatos o viceversa. Valida en modo estricto, completa los defectos y nunca repite valores en los errores.
+- El módulo exporta `config` en su `index.ts`; `crear-cliente` / `actualizar-cliente` y la API validan con él (se mantiene `validarConfig` para módulos sin esquema).
+- **La base manda.** El yaml es la semilla: `crear-cliente` la guarda en `tenant_modules.config`; `actualizar-cliente` la escribe solo al habilitar un módulo. `--forzar-config` reemplaza la semilla y borra lo editado (evento `config.forzada` en la auditoría del cliente).
+- **Lo editado vive en la base del cliente**, tabla `config_modulos` (`id` del módulo, `config`, `version`), que el rol del cliente sí puede escribir. Así la API sigue sin escribir en control (ADR-014). Config efectiva = la editada o, si no hay, la semilla; con los defectos del esquema.
+- **Rutas del core:**
+  - `GET /config/modulos` (cualquier usuario del cliente, no tiene secretos): por módulo, `version` y sus campos con metadatos, `valor`, opciones resueltas y `editable` para quien pregunta.
+  - `PUT /config/modulos/:id` (permiso `config.editar`, del core, para `jefe`): `{valores, version?}` con solo lo que cambia; `null` quita un campo opcional. 409 `config_desactualizada` si la versión no coincide, 403 `campo_solo_superadmin` si cambia un campo de la plataforma (el mismo valor no es cambio), 400 `campo_desconocido` / `config_invalida`. Se audita `config.editar` con los nombres de los campos cambiados, sin valores, además del trigger de la tabla.
+  - `/me` (`config_modulos`) y `ctx.configCliente` del módulo entregan la efectiva.
+- **App:** lee la config al iniciar sesión (`/me`) y después de cada sync (`MotorSync.alTerminar` → `ServicioAuth.actualizarConfig`, `GET /config/modulos`). Sin conexión queda la anterior. Ningún valor configurable va fijo en la app (se quitaron los `'CO'` por defecto de `ConfigSolicitud`).
+
+**Consecuencias.**
+- Los campos `superadmin` hoy solo se cambian con el yaml y `--forzar-config`: la API todavía no tiene sesiones de superadmin.
+- Un campo nuevo con `defecto` aplica a los clientes existentes sin migración. Uno obligatorio sin defecto exige `--forzar-config` con el yaml completo; mientras tanto se entrega la config tal cual.
+- Cambiar la config ya no requiere desplegar ni correr comandos; cambiar su forma sí (es código del módulo).
+- `backend/core/test/config_modulos.test.ts` cubre la declaración, los permisos, las versiones, la validación sin valores, la auditoría y `--forzar-config`.

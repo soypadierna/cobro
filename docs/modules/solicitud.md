@@ -17,7 +17,7 @@ Ver `modules/solicitud/module.yaml`:
 - `requires: { app: [ClientesContract], backend: [ClientesBackendContract] }`
 - `offline: true`
 
-**Config por cliente** (`clients/<slug>.yaml` → `modulos.solicitud.config`), validada por `backend/modules/solicitud/config.ts`:
+**Config por cliente** (`clients/<slug>.yaml` → `modulos.solicitud.config`, la semilla), declarada en `backend/modules/solicitud/config.ts` (ADR-022). El jefe edita con `PUT /config/modulos/solicitud` los campos `metodos`, `metodo_por_defecto`, `monto_minimo`, `monto_maximo` y `pais_telefono`; `identificaciones`, `documentos_opcionales` y `pais_documento` son de la plataforma (yaml + `actualizar-cliente --forzar-config`):
 
 ```yaml
 modulos:

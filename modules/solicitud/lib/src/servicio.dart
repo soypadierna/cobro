@@ -15,7 +15,7 @@ class ConfigSolicitud {
     required this.montoMinimo,
     required this.montoMaximo,
     required this.paisDocumento,
-    this.paisTelefono = 'CO',
+    required this.paisTelefono,
     this.metodoPorDefecto,
   });
 
@@ -55,7 +55,19 @@ class ConfigSolicitud {
     final ids = j['identificaciones'];
     final min = j['monto_minimo'];
     final max = j['monto_maximo'];
-    if (metodos == null || metodos.isEmpty || ids is! Map || ids.isEmpty || min is! num || max is! num) return null;
+    final paisDocumento = j['pais_documento'];
+    final paisTelefono = j['pais_telefono'];
+    // Sin valores fijos en la app: el servidor entrega la config completa (con sus defectos, ADR-022).
+    if (metodos == null ||
+        metodos.isEmpty ||
+        ids is! Map ||
+        ids.isEmpty ||
+        min is! num ||
+        max is! num ||
+        paisDocumento is! String ||
+        paisTelefono is! String) {
+      return null;
+    }
     int orden(String k) {
       final i = ordenIdentificaciones.indexOf(k);
       return i < 0 ? ordenIdentificaciones.length : i;
@@ -71,8 +83,8 @@ class ConfigSolicitud {
       documentosOpcionales: lista('documentos_opcionales') ?? const [],
       montoMinimo: BigInt.from(min),
       montoMaximo: BigInt.from(max),
-      paisDocumento: (j['pais_documento'] as String?) ?? 'CO',
-      paisTelefono: (j['pais_telefono'] as String?) ?? (j['pais_documento'] as String?) ?? 'CO',
+      paisDocumento: paisDocumento,
+      paisTelefono: paisTelefono,
       // Uno que no esté en la lista no se usa (el backend ya lo rechaza al aplicar la config).
       metodoPorDefecto: metodos.contains(j['metodo_por_defecto']) ? j['metodo_por_defecto'] as String : null,
     );

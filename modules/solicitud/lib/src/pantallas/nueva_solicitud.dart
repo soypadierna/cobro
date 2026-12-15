@@ -179,8 +179,9 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
   }
 
   ConfigSolicitud? get _cfg => ref.read(configSolicitudProvider);
-  String get _paisDocumento => _cfg?.paisDocumento ?? 'CO';
-  String get _pais => _paisTelefono ?? _cfg?.paisTelefono ?? 'CO';
+  // Sin config la pantalla no se usa (muestra el error): '' no elige ningún país.
+  String get _paisDocumento => _cfg?.paisDocumento ?? '';
+  String get _pais => _paisTelefono ?? _cfg?.paisTelefono ?? '';
 
   /// El tipo de identificación vigente: el leído o elegido si la configuración lo admite; si no,
   /// el primero de la configuración.
