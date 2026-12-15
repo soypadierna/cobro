@@ -2,3 +2,4 @@
 library;
 
 export 'src/precision/medicion.dart';
+export 'src/preparacion/geometria.dart' show girar180;

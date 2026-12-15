@@ -11,23 +11,13 @@ const ladoMaximo = 1600;
 const calidadJpeg = 75;
 const ladoMiniatura = 400;
 
-/// Versión para leer (OCR, códigos, rostro): más resolución y calidad que la que se guarda, porque
-/// la compresión borra las letras pequeñas (MRZ) cuando el carnet ocupa poco de la foto. Vive solo
-/// en memoria: nunca se guarda ni se envía para almacenar.
-const ladoLectura = 2400;
-const calidadLectura = 92;
-
 @immutable
 class ImagenProcesada {
-  const ImagenProcesada({required this.jpeg, required this.miniatura, required this.sha256, required this.lectura});
+  const ImagenProcesada({required this.jpeg, required this.miniatura, required this.sha256});
 
   /// JPEG, lado mayor ≤ 1600, calidad 75, sin EXIF ni otros metadatos.
   final Uint8List jpeg;
   final Uint8List miniatura;
-
-  /// JPEG para leer: lado mayor ≤ 2400, calidad 92, orientación aplicada y sin metadatos. Solo en
-  /// memoria.
-  final Uint8List lectura;
 
   /// SHA-256 (hex) de [jpeg]: el servidor lo verifica.
   final String sha256;
@@ -38,8 +28,9 @@ class ImagenInvalida implements Exception {
   String toString() => 'ImagenInvalida';
 }
 
-/// Comprime y limpia una imagen (en un isolate). Usa el paquete `image` (Dart puro): el mismo
-/// resultado en Android y Windows. Formato JPEG: `image` no codifica WebP (ADR-016/solicitud.md).
+/// Comprime y limpia una imagen (en un isolate). Con los documentos de identidad corre después del
+/// análisis, sobre la foto ya preparada (ADR-021): el análisis usa la resolución completa.
+/// Usa el paquete `image` (Dart puro): el mismo resultado en Android y Windows. Formato JPEG: `image` no codifica WebP (ADR-016/solicitud.md).
 Future<ImagenProcesada> procesarImagen(Uint8List original) => Isolate.run(() => procesarImagenSinc(original));
 
 ImagenProcesada procesarImagenSinc(Uint8List original) {
@@ -60,8 +51,7 @@ ImagenProcesada procesarImagenSinc(Uint8List original) {
     return r;
   }
 
-  final lectura = reducir(orientada, ladoLectura);
-  final imagen = reducir(lectura, ladoMaximo);
+  final imagen = reducir(orientada, ladoMaximo);
   final jpeg = img.encodeJpg(imagen, quality: calidadJpeg);
   final mini = imagen.width >= imagen.height
       ? img.copyResize(imagen, width: ladoMiniatura)
@@ -71,7 +61,6 @@ ImagenProcesada procesarImagenSinc(Uint8List original) {
     jpeg: jpeg,
     miniatura: img.encodeJpg(mini, quality: 60),
     sha256: sha256.convert(jpeg).toString(),
-    lectura: img.encodeJpg(lectura, quality: calidadLectura),
   );
 }
 

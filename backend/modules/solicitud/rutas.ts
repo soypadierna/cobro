@@ -141,17 +141,15 @@ export function rutasSolicitud(app: FastifyInstance, ctx: ModuleContext, servici
       .send(archivo.contenido);
   });
 
-  // OCR y códigos de barras en el servidor (Windows): reenvía la imagen al servicio interno.
-  // No se guarda ni se registra nada del contenido.
-  app.post('/ocr', { preHandler: ctx.requierePermiso([CREAR, CORREGIR]) }, async (req) => {
+  // Reenvía una imagen al servicio interno de OCR. No se guarda ni se registra nada del contenido.
+  async function reenviarOcr(req: { file: (o: object) => Promise<{ toBuffer: () => Promise<Buffer> } | undefined> }, ruta: string) {
     const parte = await req.file({ limits: { fileSize: ctx.config.MAX_UPLOAD_BYTES, files: 1 } });
     if (!parte) throw new Invalida('Falta el archivo');
     const contenido = await parte.toBuffer();
     const mime = tipoImagen(contenido);
     if (!mime) throw new ErrorContrato('tipo_no_permitido', 'Solo se aceptan imágenes JPEG, PNG o WebP', 415);
-    let r: Response;
     try {
-      r = await fetch(new URL('/procesar', ctx.config.OCR_URL), {
+      return await fetch(new URL(ruta, ctx.config.OCR_URL), {
         method: 'POST',
         headers: { 'Content-Type': mime },
         body: contenido,
@@ -160,7 +158,20 @@ export function rutasSolicitud(app: FastifyInstance, ctx: ModuleContext, servici
     } catch {
       throw new ErrorContrato('ocr_no_disponible', 'El servicio de OCR no está disponible', 502);
     }
+  }
+
+  // OCR y códigos de barras en el servidor (Windows).
+  app.post('/ocr', { preHandler: ctx.requierePermiso([CREAR, CORREGIR]) }, async (req) => {
+    const r = await reenviarOcr(req, '/procesar');
     if (!r.ok) throw new ErrorContrato('ocr_no_disponible', 'El servicio de OCR no pudo procesar la imagen', 502);
+    return r.json();
+  });
+
+  // Preparación del documento en el servidor (Windows): recorte, perspectiva y orientación (ADR-021).
+  app.post('/preparar', { preHandler: ctx.requierePermiso([CREAR, CORREGIR]) }, async (req) => {
+    const r = await reenviarOcr(req, '/preparar');
+    if (r.status === 422) throw new ErrorContrato('documento_no_detectado', 'No se detectó un documento en la imagen', 422);
+    if (!r.ok) throw new ErrorContrato('ocr_no_disponible', 'El servicio de OCR no pudo preparar la imagen', 502);
     return r.json();
   });
 }

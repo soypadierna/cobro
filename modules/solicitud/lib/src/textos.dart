@@ -26,6 +26,17 @@ abstract final class TextosSolicitud {
   static const elegirImagen = 'Elegir imagen';
   static const elegirImagenDetalle = 'Desde los archivos del equipo';
   static const tipoDocumento = 'Tipo de documento';
+  static const revisaFoto = 'Revisa la foto';
+  static const revisaFotoDetalle = 'El documento debe verse completo, derecho y nítido.';
+  static const documentoNoDetectado = 'No encontramos el documento';
+  static const documentoNoDetectadoDetalle =
+      'Toma la foto de nuevo con el documento completo, sobre una superficie lisa y con buena luz.';
+  static const fotoPreparada = 'Foto del documento recortada';
+  static const usar = 'Usar';
+  static const tomarDeNuevo = 'Tomar de nuevo';
+  static const elegirOtra = 'Elegir otra';
+  static const preparando = 'Preparando la foto…';
+  static const errorPreparar = 'No se pudo preparar la foto. Revisa la conexión e intenta de nuevo.';
   static const quitar = 'Quitar';
   static const leyendo = 'Leyendo…';
   static const lecturaCorrecta = 'Lectura correcta';

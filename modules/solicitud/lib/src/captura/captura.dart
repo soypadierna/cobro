@@ -15,6 +15,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../extraccion/extractor.dart';
+import '../preparacion/preparacion.dart';
 
 /// Imagen recién capturada (bytes en memoria; nunca queda en la galería ni en carpetas públicas).
 @immutable
@@ -215,6 +216,39 @@ class LectorServidor implements LectorDocumento {
 
 LectorDocumento lectorPlataforma(ClienteApi api) =>
     !kIsWeb && (Platform.isAndroid || Platform.isIOS) ? LectorMlKit() : LectorServidor(api);
+
+/// Puntaje de texto legible con ML Kit (para orientar el documento): suma de la confianza de las
+/// palabras de 3 o más letras o dígitos. El texto al revés casi no se lee, así que gana el derecho.
+/// Mismo criterio que `_puntaje_texto` del servidor.
+Future<double> puntajeTextoMlKit(Uint8List jpeg) async {
+  final dir = await _temporalPrivado();
+  final ruta = p.join(dir.path, '${const Uuid().v4()}.jpg');
+  await File(ruta).writeAsBytes(jpeg, flush: true);
+  final texto = TextRecognizer(script: TextRecognitionScript.latin);
+  try {
+    final r = await texto.processImage(InputImage.fromFilePath(ruta));
+    var total = 0.0;
+    for (final b in r.blocks) {
+      for (final l in b.lines) {
+        for (final e in l.elements) {
+          if (e.text.replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '').length < 3) continue;
+          // iOS no da confianza por palabra: cuenta 1. El ángulo descarta el texto que ML Kit lee
+          // aunque esté al revés.
+          final angulo = (e.angle ?? 0).abs();
+          if (angulo > 90) continue;
+          total += e.confidence ?? 1;
+        }
+      }
+    }
+    return total;
+  } finally {
+    await texto.close();
+    await _borrar(ruta);
+  }
+}
+
+PreparadorDocumento preparadorPlataforma(ClienteApi api) =>
+    !kIsWeb && (Platform.isAndroid || Platform.isIOS) ? PreparadorLocal(puntajeTextoMlKit) : PreparadorServidor(api);
 
 /// Ubicación actual si el usuario lo permite; null si no (nunca bloquea la captura).
 Future<Gps?> ubicacionActual() async {

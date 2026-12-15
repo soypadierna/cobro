@@ -10,14 +10,22 @@ POST /procesar   cuerpo: la imagen (JPEG, PNG o WebP).
     Tesseract en una y no en otra. La app extrae de cada pasada y se queda, por campo, con el valor
     válido de mayor confianza. "texto", "lineas" y "confianza" son los de la primera (gris).
   rostro: el rostro más grande (foto del carnet), en píxeles de la imagen recibida.
+POST /preparar   cuerpo: la foto (JPEG, PNG o WebP), tal como salió de la cámara o la galería.
+  -> {"detectado": true, "metodo": "contorno" | "completa" | "contenido", "rotacion": 0 | 180,
+      "imagen": str (JPEG base64, documento recortado, enderezado y orientado, lado largo <= 2000)}
+  -> 422 {"codigo": "documento_no_detectado"} si no hay una tarjeta con texto legible.
+  Ver preparacion.py (ADR-021). La orientación sale del contenido, nunca del EXIF.
 GET  /health     -> {"estado": "ok"}
 
 Nunca escribe la imagen ni el texto en disco ni en los logs.
 """
 
+import base64
 import io
 import json
+import os
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -25,6 +33,10 @@ import cv2
 import numpy
 import zxingcpp
 from PIL import Image, ImageOps
+
+# Corre con python -I (sin la carpeta del script en sys.path): /app es de root y solo lectura.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from preparacion import preparar  # noqa: E402
 
 MAX_BYTES = 15 * 1024 * 1024
 FORMATOS = zxingcpp.BarcodeFormat.PDF417 | zxingcpp.BarcodeFormat.QRCode | zxingcpp.BarcodeFormat.DataMatrix \
@@ -114,12 +126,14 @@ class Manejador(BaseHTTPRequestHandler):
         self.responder(404, {"codigo": "no_encontrado"})
 
     def do_POST(self):
-        if self.path != "/procesar":
+        if self.path not in ("/procesar", "/preparar"):
             return self.responder(404, {"codigo": "no_encontrado"})
         largo = int(self.headers.get("Content-Length") or 0)
         if largo <= 0 or largo > MAX_BYTES:
             return self.responder(413, {"codigo": "tamano_invalido"})
         cuerpo = self.rfile.read(largo)
+        if self.path == "/preparar":
+            return self.preparar(cuerpo)
         try:
             img = ImageOps.exif_transpose(Image.open(io.BytesIO(cuerpo)))
             img.load()
@@ -141,6 +155,19 @@ class Manejador(BaseHTTPRequestHandler):
         except Exception:
             return self.responder(500, {"codigo": "error_ocr"})
         self.responder(200, resultado)
+
+    def preparar(self, cuerpo):
+        try:
+            plano, meta = preparar(cuerpo)
+        except ValueError:
+            return self.responder(415, {"codigo": "imagen_invalida"})
+        except Exception:
+            return self.responder(500, {"codigo": "error_preparacion"})
+        if plano is None:
+            return self.responder(422, {"codigo": "documento_no_detectado"})
+        ok, jpg = cv2.imencode(".jpg", plano, [cv2.IMWRITE_JPEG_QUALITY, 92])
+        meta["imagen"] = base64.b64encode(jpg.tobytes()).decode("ascii")
+        self.responder(200, meta)
 
 
 if __name__ == "__main__":

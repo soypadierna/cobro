@@ -97,13 +97,14 @@ Online, un fallo responde 422 con un `codigo`. Por sync (offline), la solicitud 
 | GET | `/solicitudes/:id` | ver_propias o ver_todas | detalle con cédula descifrada; lectura auditada |
 | GET | `/documentos/:id/contenido` | ver_propias o ver_todas | imagen, `no-store`; descarga auditada |
 | POST | `/ocr` | crear o corregir | proxy al servicio interno `ocr` (Tesseract `spa` en tres pasadas + zxing + rostro), espera hasta 45 s |
+| POST | `/preparar` | crear o corregir | proxy a `ocr` `POST /preparar`: `{detectado, metodo, rotacion, imagen}` (JPEG base64 recortado y orientado); 422 `documento_no_detectado` (ADR-021) |
 
 Nada sensible en URLs: la cédula va en el cuerpo. Ver solicitudes ajenas sin `ver_todas` responde 404.
 
 ## 7. UI
 
 - `/solicitudes`: "Solicitudes", la lista propia con su estado. Sincroniza al abrir.
-- `/solicitudes/nueva` y `/solicitudes/:id/corregir`: pantalla "Nueva solicitud" (ruta normal con "volver"; solo cliente nuevo, ADR-018). Selectores, fiador, nota, fecha y visor son modales de core (ADR-020). Capturas en `docs/capturas/{android,windows}_{sin_imagenes,cargado,visor,fecha,desplegado,enviada}.png` (espécimen ficticio):
+- `/solicitudes/nueva` y `/solicitudes/:id/corregir`: pantalla "Nueva solicitud" (ruta normal con "volver"; solo cliente nuevo, ADR-018). Selectores, fiador, nota, fecha y visor son modales de core (ADR-020). Capturas en `docs/capturas/{android,windows}_{sin_imagenes,vista_previa,cargado,visor,fecha,desplegado,enviada}.png` (espécimen ficticio):
   - **Zona de carga:** vacía ("Subir imágenes · Cédula por ambos lados") o con miniaturas en fila horizontal. El título es el tipo de identificación (Cédula / DIMEX). Tocar una miniatura muestra la imagen; la X la quita. El "+" desaparece cuando el documento está completo y no hay opcionales.
   - **Lado de cada imagen:** provisional (el primero que falte) y corregido por la lectura (la MRZ indica reverso). Si ese lado ya lo tenía otra imagen, se intercambian.
   - **Estado de la lectura** bajo las miniaturas: leyendo (spinner), correcta, dudosa (con los campos a revisar) o fallida, más lo que falte.
@@ -121,10 +122,14 @@ Nada sensible en URLs: la cédula va en el cuerpo. Ver solicitudes ajenas sin `v
   - Escáner de documentos de ML Kit (con respaldo a la cámara del sistema) o galería.
   - Lectura offline con ML Kit: códigos (PDF417, QR), texto y rostro.
 - **iOS** (preparado, sin verificar en un equipo): cámara del sistema o galería, y lectura con ML Kit en el equipo. `Info.plist` con los textos de cámara, fotos y ubicación; mínimo iOS 15.5 (`app/ios/Podfile`).
-- **Windows:** solo elegir archivo; la lectura la hace el servicio `ocr` vía `POST /m/solicitud/ocr`.
-- **Imagen:** se decodifica una vez y se aplica la orientación.
-  - Para leer: versión en memoria de lado ≤ 2400 px, JPEG 92. Nunca se guarda ni se envía.
-  - Para guardar y enviar: lado ≤ 1600 px, JPEG 75, sin EXIF/ICC/XMP.
+- **Windows:** solo elegir archivo; la preparación y la lectura las hace el servicio `ocr` vía `POST /m/solicitud/preparar` y `POST /m/solicitud/ocr`.
+- **Imagen del documento de identidad** (ADR-021), en este orden fijo: preparar → previsualizar → analizar → comprimir → guardar.
+  1. **Preparar:** detectar la tarjeta (contornos con proporción ID-1 sobre varios mapas; sin borde visible, el bloque de contenido), recortar y corregir la perspectiva, y orientar 0°/180° por el texto que se lee (no por EXIF). Android/iOS: OpenCV en el equipo (`dartcv4`) + ML Kit; Windows: servicio `ocr`. Mismo algoritmo y umbrales (`infra/ocr/preparacion.py` = `lib/src/preparacion/geometria.dart`).
+  2. **Previsualizar:** modal con la foto preparada, "Usar" / "Tomar de nuevo" (o "Elegir otra"). Si no se detectó el documento, solo se puede repetir.
+  3. **Analizar** la foto preparada a resolución completa (lado largo ≤ 2000, JPEG 92, solo en memoria).
+  4. **Comprimir:** lado ≤ 1600 px, JPEG 75, sin EXIF/ICC/XMP. El SHA-256 es del archivo final.
+  5. **Guardar** en el almacén cifrado y el outbox. La foto original no se guarda en ningún lado (ni equipo, ni outbox, ni servidor).
+- Las imágenes opcionales (no de identidad) solo se comprimen y guardan.
 - **Por documento:** tipo, origen, hora de captura, SHA-256, confianza del OCR y GPS si el usuario lo permite.
 - **Rostro (avatar):** ML Kit Face Detection en Android/iOS; en Windows, el `rostro` que devuelve el servicio `ocr` (OpenCV Haar). Se recorta en memoria (cuadrado de 192 px) y no se guarda ni se envía.
 - **Servicio `ocr`:** tres pasadas de Tesseract en paralelo (`gris`, `adaptativa`, `clahe`) devueltas en `pasadas`. Así se leen carnets con fondo de líneas o poco contraste.
@@ -181,7 +186,7 @@ docker exec -i cobro-ocr-1 python3 -c "import sys,urllib.request as u; print(u.u
 
 ### E2E (solo desarrollo)
 
-`app/integration_test/solicitud_e2e_test.dart` corre la app real contra la API local con el usuario `e2e` (`DEV_E2E_PASSWORD` en `infra/.env`): login, menú, dos imágenes inyectadas desde archivo (sin el diálogo nativo), lectura (espera cada miniatura), visor de imagen, sin "+" con el documento completo, corrección de datos con una cédula CR nueva al azar, fecha en la hoja de ruedas, teléfono +506, monto en colones, método, consentimiento y envío (espera el aviso y que la hoja se cierre). Guarda las capturas `<plataforma>_{login,inicio,sin_imagenes,leido,visor,cargado,fecha,desplegado,enviada}.png` (y `fallo.png` si algo no aparece). Las imágenes son `especimen_frente_rostro.jpg` (espécimen ICAO con un rostro) y `especimen_reverso.jpg`. Requiere el build `clients/dev/demo.yaml` (API en `http://localhost:3000`).
+`app/integration_test/solicitud_e2e_test.dart` corre la app real contra la API local con el usuario `e2e` (`DEV_E2E_PASSWORD` en `infra/.env`): login, menú, dos imágenes inyectadas desde archivo (sin el diálogo nativo), vista previa de la foto preparada, lectura (espera cada miniatura), visor de imagen, sin "+" con el documento completo, corrección de datos con una cédula CR nueva al azar, fecha en la hoja de ruedas, teléfono +506, monto en colones, método, consentimiento y envío (espera el aviso y que la hoja se cierre). Guarda las capturas `<plataforma>_{login,inicio,sin_imagenes,vista_previa,leido,visor,cargado,fecha,desplegado,enviada}.png` (y `fallo.png` si algo no aparece). Las imágenes son `especimen_frente_rostro.jpg` (espécimen ICAO con un rostro) y `especimen_reverso.jpg`. Requiere el build `clients/dev/demo.yaml` (API en `http://localhost:3000`).
 
 **Windows** (lectura del servidor). El tool de Flutter busca `cobro.exe`:
 

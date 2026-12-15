@@ -28,6 +28,7 @@ dependencies:
   path: ^1.9.1
   phone_numbers_parser: ^9.2.6
   google_mlkit_face_detection: ^1.0.3
+  dartcv4: ^2.3.3
 
 dev_dependencies:
   flutter_test:
@@ -38,3 +39,8 @@ hooks:
   user_defines:
     sqlite3:
       source: sqlcipher
+    # OpenCV para preparar la foto del documento (ADR-021): solo los módulos que se usan.
+    dartcv4:
+      include_modules:
+        - imgcodecs
+        - imgproc

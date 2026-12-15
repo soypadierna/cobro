@@ -4,14 +4,24 @@
 import 'dart:typed_data';
 
 import '../captura/captura.dart';
-import '../captura/imagen.dart';
 import '../extraccion/extractor.dart';
+import '../preparacion/preparacion.dart';
 
 const _campos = ['cedula', 'nombres', 'apellidos', 'fechaNacimiento'];
 
 String _normal(String campo, String v) {
   final t = v.trim().replaceAll(RegExp(r'\s+'), ' ');
   return campo == 'cedula' ? t.replaceAll(RegExp(r'[^0-9A-Za-z]'), '') : t.toUpperCase();
+}
+
+/// Forma de un fallo sin mostrar valores: palabras o caracteres leídos frente a los esperados y
+/// cuántas palabras esperadas aparecen en lo leído.
+String _forma(String campo, String leido, String esperado) {
+  if (campo == 'cedula' || campo == 'fechaNacimiento') {
+    return '${_normal(campo, leido).length}/${_normal(campo, esperado).length} caracteres';
+  }
+  final l = _normal(campo, leido).split(' '), e = _normal(campo, esperado).split(' ');
+  return '${l.length}/${e.length} palabras, ${e.where(l.contains).length} coinciden';
 }
 
 /// Conteo de un campo: acierto (valor igual), aceptado sin revisar (acierto y confianza ≥ umbral)
@@ -34,10 +44,13 @@ class _Conteo {
 /// Lee cada imagen de [esperado] con [lector] por el mismo camino que la app y devuelve el
 /// reporte en Markdown. [esperado] va de id de imagen a lo esperado: documento (agrupa frente y
 /// reverso), identificacion, lado, cedula, nombres, apellidos, fechaNacimiento y pais (opcional).
+/// Con [preparador], cada imagen se prepara antes de leerla (como en la app desde ADR-021); sin él
+/// se lee la foto tal cual.
 Future<String> medirPrecision({
   required Map<String, dynamic> esperado,
   required Future<Uint8List> Function(String id) imagen,
   required LectorDocumento lector,
+  PreparadorDocumento? preparador,
   required String etiqueta,
   required String camino,
 }) async {
@@ -52,15 +65,26 @@ Future<String> medirPrecision({
 
   for (final e in esperado.entries) {
     final v = e.value as Map<String, dynamic>;
-    final procesada = await procesarImagen(await imagen(e.key));
-    final r = extractorPara(v['pais'] as String? ?? 'CR').extraer(await lector.leer(procesada.lectura));
+    final original = await imagen(e.key);
+    Uint8List? analisis = original;
+    if (preparador != null) {
+      try {
+        analisis = (await preparador.preparar(original)).jpeg;
+      } on DocumentoNoDetectado {
+        analisis = null;
+      }
+    }
+    final r = analisis == null
+        ? const ResultadoExtraccion()
+        : extractorPara(v['pais'] as String? ?? 'CR').extraer(await lector.leer(analisis));
+    if (analisis == null) fallos.add('${e.key}: documento no detectado');
     resultados[e.key] = r;
     final malos = <String>[];
     for (final c in _campos) {
       final x = r.campos[CampoDocumento.values.byName(c)];
       final ok = x != null && _normal(c, x.valor) == _normal(c, v[c] as String);
       porImagen[c]!.sumar(acierto: ok, seguro: x != null && x.confianza >= umbralConfianza);
-      if (!ok) malos.add(c);
+      if (!ok) malos.add(x == null ? '$c (vacío)' : '$c (${_forma(c, x.valor, v[c] as String)})');
     }
     final okId = r.identificacion == v['identificacion'];
     porImagen['identificacion']!.sumar(acierto: okId, seguro: r.identificacion != null);

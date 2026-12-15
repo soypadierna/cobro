@@ -130,13 +130,21 @@ void main() {
       await tester.tap(find.byTooltip(TextosSolicitud.agregarDocumento).first);
       await _esperar(tester, find.text(TextosSolicitud.elegirImagen));
       await tester.tap(find.text(TextosSolicitud.elegirImagen).last);
+      // Preparación (recorte y orientación) y vista previa: se usa la foto preparada.
+      await _esperar(tester, find.byKey(const Key('vista.usar')));
+      if (n == 1) await _captura(tester, '${_plataforma}_vista_previa');
+      await tester.tap(find.byKey(const Key('vista.usar')));
       // La etiqueta (frente/reverso) la corrige la lectura: se espera la miniatura n.
       for (var j = 0; j < 120 && find.byType(CobroMiniaturaCarga).evaluate().length < n; j++) {
         await tester.pump(const Duration(milliseconds: 250));
       }
       expect(find.byType(CobroMiniaturaCarga), findsNWidgets(n));
-      // Compresión en isolate + OCR del servidor (spinner "Leyendo…").
-      for (var j = 0; j < 80 && find.text(TextosSolicitud.leyendo).evaluate().isNotEmpty; j++) {
+      // Lectura, compresión y guardado: el "+" vuelve a estar activo (o desaparece: documento completo).
+      bool listo() {
+        final zona = find.byType(CobroZonaCarga);
+        return zona.evaluate().isNotEmpty && tester.widget<CobroZonaCarga>(zona).alAgregar != null;
+      }
+      for (var j = 0; j < 120 && !listo(); j++) {
         await tester.pump(const Duration(milliseconds: 500));
       }
     }

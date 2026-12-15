@@ -346,3 +346,24 @@ Formato: contexto, decisión y consecuencias. Una ADR aceptada no se edita: se r
 - Cambiar la transición = cambiar `hojas.dart` y los tokens; los módulos no se tocan.
 - Con contenido desplazable, arrastrar sobre la lista la desplaza: el modal se cierra arrastrando desde el encabezado o la barra.
 
+## ADR-021 — Preparación de la foto del documento y medición de precisión
+
+**Contexto.** Las fotos de cédula llegan inclinadas, con fondo (mesa, hojas rayadas), giradas o con mucho margen. La lectura (OCR, MRZ, códigos) fallaba o salía con poca confianza, y no había forma de medir si un cambio la mejoraba.
+
+**Decisión — preparación.**
+- Orden fijo: preparar → previsualizar → analizar → comprimir → guardar. La foto preparada reemplaza a la original, que no se guarda en ningún lado.
+- Detección: sobre una copia de 800 px, contornos casi rectangulares (rectangularidad ≥ 0.85, proporción 1.35–1.85, que no toquen dos bordes de la foto) en 11 mapas: Canny en tres umbrales y Otsu de gris, saturación, L y b (normal e invertido). Gana el de mejor puntaje (rectangularidad, cercanía a la proporción ID-1 85,6/54 y área).
+- Sin contorno: si toda la foto ya tiene la proporción ID-1 (±0.035), es el escáner del sistema y se usa completa; si no, plan B por contenido: bordes sin trazos finos y largos (rayas del papel) ni lo que toca el marco, cerrados en bloques; el bloque mayor más los vecinos, con 6 % de margen y llevado a la proporción ID-1.
+- Recorte con `warpPerspective` (lado largo horizontal, ≤ 2000 px). Orientación 0°/180° por contenido: gana la que lee más texto con confianza (Tesseract `psm 11` en el servidor; ML Kit en el equipo, descartando palabras con ángulo > 90°). Sin texto legible (puntaje < 3): "No encontramos el documento" y no se puede usar.
+- Android/iOS: OpenCV por FFI (`dartcv4`, solo `imgproc` e `imgcodecs`). Windows: servicio `ocr` (`POST /preparar`, OpenCV de Python). Mismos umbrales en los dos; las pruebas de `tool/precision` comparan ambos con el set.
+- El análisis corre sobre la foto preparada a resolución completa; se retiró la "versión de lectura" de 2400 px.
+
+**Decisión — medición.**
+- Set de prueba con documentos reales **fuera del repo** (carpeta en `.gitignore`, nunca se sube): `<id>.jpg` + `esperado.json`.
+- `tool/precision/medir_precision_test.dart` (servidor, por `docker exec`) y `app/integration_test/precision_mlkit_test.dart` (ML Kit en un emulador propio; las imágenes se copian a `/data/local/tmp` y se borran al terminar). El reporte trae por campo acierto, aceptado sin revisar y "falso seguro" (mal con confianza alta), y la forma de cada fallo (largo o palabras que coinciden). Nunca valores.
+
+**Consecuencias.**
+- Un cambio en la detección se hace en `infra/ocr/preparacion.py` y en `modules/solicitud/lib/src/preparacion/geometria.dart`, y se vuelve a medir.
+- `dartcv4` descarga en el build el OpenCV precompilado de su autor (GitHub releases) sin fijar hash; el paquete va con versión fija en `pubspec.lock`. El APK crece por las librerías nativas de OpenCV.
+- Preparar en el equipo agrega ~0,1–0,3 s más dos lecturas de ML Kit para la orientación.
+

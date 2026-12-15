@@ -3,6 +3,8 @@
 // con esperado.json) y se borran al terminar. El reporte (sin valores) queda en
 // /sdcard/Download/cobro_precision/mlkit_<etiqueta>.md.
 //   flutter test integration_test/precision_mlkit_test.dart -d <emulador> --dart-define=PRECISION_ETIQUETA=antes
+// Cada imagen pasa por la preparación del equipo (OpenCV + orientación por ML Kit). Además se
+// prepara cada foto girada 180°: la orientación debe compensarlo (solo se reportan los ángulos).
 import 'dart:convert';
 import 'dart:io';
 
@@ -20,15 +22,31 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('precisión por campo (ML Kit)', (tester) async {
-    final reporte = await tester.runAsync(
-      () async => medirPrecision(
-        esperado: jsonDecode(await File('$_set/esperado.json').readAsString()) as Map<String, dynamic>,
+    final api = ClienteApi(config: buildConfig);
+    final preparador = preparadorPlataforma(api);
+    final reporte = await tester.runAsync(() async {
+      final esperado = jsonDecode(await File('$_set/esperado.json').readAsString()) as Map<String, dynamic>;
+      final medicion = await medirPrecision(
+        esperado: esperado,
         imagen: (id) => File('$_set/$id.jpg').readAsBytes(),
-        lector: lectorPlataforma(ClienteApi(config: buildConfig)),
+        lector: lectorPlataforma(api),
+        preparador: preparador,
         etiqueta: _etiqueta,
-        camino: 'Android (versión de lectura -> ML Kit en el equipo -> extractor)',
-      ),
-    );
+        camino: 'Android (preparación en el equipo -> ML Kit -> extractor)',
+      );
+      final orientacion = StringBuffer('\n### Orientación (foto tal cual / girada 180°)\n\n| Imagen | Método | Rotación | Rotación girada | Bien |\n|---|---|---|---|---|\n');
+      for (final id in esperado.keys) {
+        final original = await File('$_set/$id.jpg').readAsBytes();
+        try {
+          final a = await preparador.preparar(original);
+          final b = await preparador.preparar(girar180(original));
+          orientacion.writeln('| $id | ${a.metodo} | ${a.rotacion} | ${b.rotacion} | ${(a.rotacion - b.rotacion).abs() == 180 ? 'sí' : 'no'} |');
+        } on DocumentoNoDetectado {
+          orientacion.writeln('| $id | no detectado | - | - | no |');
+        }
+      }
+      return '$medicion$orientacion';
+    });
     // ignore: avoid_print
     print(reporte);
     final dir = Directory('/sdcard/Download/cobro_precision')..createSync(recursive: true);

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:cobro_core/cobro_core.dart';
 import 'package:cobro_core/testing.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -33,9 +34,25 @@ class FuenteFalsa implements FuenteCaptura {
       Captura(bytes: jpegConExif(ancho: 400, alto: 300), origen: 'galeria', capturadoAt: DateTime.utc(2026, 12, 1));
 }
 
-class LectorFalso implements LectorDocumento {
+/// Prepara sin OpenCV: una imagen nueva sin metadatos (la original nunca llega al lector).
+class PreparadorFalso implements PreparadorDocumento {
+  PreparadorFalso({this.detecta = true});
+  final bool detecta;
+  final recibidas = <Uint8List>[];
   @override
-  Future<LecturaDocumento> leer(Uint8List jpeg) async => const LecturaDocumento(
+  Future<DocumentoPreparado> preparar(Uint8List original) async {
+    recibidas.add(original);
+    if (!detecta) throw DocumentoNoDetectado();
+    return DocumentoPreparado(jpeg: img.encodeJpg(img.Image(width: 428, height: 270)), metodo: 'contorno', rotacion: 0);
+  }
+}
+
+class LectorFalso implements LectorDocumento {
+  final leidas = <Uint8List>[];
+  @override
+  Future<LecturaDocumento> leer(Uint8List jpeg) async {
+    leidas.add(jpeg);
+    return const LecturaDocumento(
         lineas: [
           LineaOcr('REPUBLICA DE PRUEBA', 0.9),
           LineaOcr('NUMERO 1.234.567.890', 0.95),
@@ -46,6 +63,7 @@ class LectorFalso implements LectorDocumento {
         confianza: 0.9,
         rostro: RectanguloRostro(20, 10, 30, 30),
       );
+  }
 }
 
 class ClientesFalso implements ClientesContract {
@@ -341,6 +359,8 @@ void main() {
 
   testWidgets('formulario: lectura del documento, validación y fiador bloqueado', (tester) async {
     final semantica = tester.ensureSemantics();
+    final lector = LectorFalso();
+    final preparador = PreparadorFalso();
     tester.view.physicalSize = const Size(1200, 4200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -369,7 +389,7 @@ void main() {
       ],
       child: MaterialApp(
         theme: construirTemaCobro(),
-        home: PantallaNuevaSolicitud(fuente: FuenteFalsa(), lector: LectorFalso()),
+        home: PantallaNuevaSolicitud(fuente: FuenteFalsa(), lector: lector, preparador: preparador),
       ),
     ));
     await tester.pumpAndSettle();
@@ -381,10 +401,22 @@ void main() {
       await tester.tap(find.bySemanticsLabel(TextosSolicitud.agregarDocumento).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text(TextosSolicitud.elegirImagen).last);
+      // Preparación y vista previa: se usa la foto preparada.
+      await tester.runAsync(() async {
+        for (var i = 0; i < 50 && find.byKey(const Key('vista.usar')).evaluate().isEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await tester.pump();
+        }
+      });
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('vista.imagen')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('vista.usar')));
       await tester.runAsync(() async {
         await tester.pump();
+        // Listo cuando se puede volver a agregar (terminaron análisis, compresión y guardado).
         bool listo() =>
-            find.text(etiqueta).evaluate().isNotEmpty && find.byType(CircularProgressIndicator).evaluate().isEmpty;
+            find.text(etiqueta).evaluate().isNotEmpty &&
+            tester.widget<CobroZonaCarga>(find.byType(CobroZonaCarga)).alAgregar != null;
         for (var i = 0; i < 100 && !listo(); i++) {
           await Future<void>.delayed(const Duration(milliseconds: 100));
           await tester.pump();
@@ -414,6 +446,9 @@ void main() {
     await agregar('Frente');
     expect(find.text('Frente'), findsOneWidget);
     expect(find.text('Reverso'), findsOneWidget);
+    // El análisis usa la foto preparada, nunca la original (ADR-021).
+    expect(preparador.recibidas, hasLength(2));
+    expect(lector.leidas.where((l) => preparador.recibidas.any((o) => listEquals(o, l))), isEmpty);
     // Tocar una miniatura abre la imagen (no un selector de tipo).
     await tester.tap(find.ancestor(of: find.text('Frente'), matching: find.byType(CobroMiniaturaCarga)));
     await tester.pumpAndSettle();
@@ -483,5 +518,57 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(TextosSolicitud.rangoMonto(r'$50.000', r'$2.000.000')), findsWidgets);
     semantica.dispose();
+  });
+
+  testWidgets('foto sin documento detectado: no se puede usar ni se lee', (tester) async {
+    tester.view.physicalSize = const Size(1200, 4200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final lector = LectorFalso();
+    final preparador = PreparadorFalso(detecta: false);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        buildConfigProvider.overrideWithValue(const BuildConfig(
+          serverUrl: 'https://api.prueba.test',
+          tenantSlug: 'demo',
+          appName: 'Cobro',
+          logoAsset: 'x.png',
+          moneda: Moneda(codigo: 'COP', decimales: 0),
+        )),
+        sesionProvider.overrideWithValue(const Sesion(
+          usuarioId: 'u1',
+          usuario: 'ana',
+          nombre: 'Ana',
+          rol: 'analista',
+          permisos: {'solicitud.crear'},
+          tenant: 'demo',
+          modulos: ['clientes', 'solicitud'],
+          configModulos: {'solicitud': configSolicitud},
+        )),
+        registroModulosProvider.overrideWithValue(RegistroModulos.crear([ModuloClientesFalso(), SolicitudModule()])),
+        servicioSolicitudesProvider.overrideWithValue(null),
+      ],
+      child: MaterialApp(
+        theme: construirTemaCobro(),
+        home: PantallaNuevaSolicitud(fuente: FuenteFalsa(), lector: lector, preparador: preparador),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel(TextosSolicitud.agregarDocumento).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(TextosSolicitud.elegirImagen).last);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pumpAndSettle();
+    expect(find.text(TextosSolicitud.documentoNoDetectado), findsOneWidget);
+    expect(find.byKey(const Key('vista.usar')), findsNothing);
+    // Repetir vuelve a pedir la foto: otra vez sin documento.
+    await tester.tap(find.byKey(const Key('vista.repetir')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pumpAndSettle();
+    expect(preparador.recibidas, hasLength(2));
+    await tester.tap(find.bySemanticsLabel(TextosCore.cerrar).last);
+    await tester.pumpAndSettle();
+    expect(lector.leidas, isEmpty);
+    expect(find.byType(CobroMiniaturaCarga), findsNothing);
   });
 }

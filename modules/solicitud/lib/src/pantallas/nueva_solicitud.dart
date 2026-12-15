@@ -12,9 +12,12 @@ import '../captura/captura.dart';
 import '../captura/imagen.dart';
 import '../extraccion/extractor.dart';
 import '../formato.dart';
+import '../preparacion/geometria.dart' show ImagenNoLegible;
+import '../preparacion/preparacion.dart';
 import '../servicio.dart';
 import '../telefono.dart';
 import '../textos.dart';
+import 'vista_previa.dart';
 
 /// Formatea el monto con puntos de miles mientras se escribe.
 class FormateadorMiles extends TextInputFormatter {
@@ -46,13 +49,14 @@ class FormateadorCedula extends TextInputFormatter {
 /// Nueva solicitud (o corrección de una devuelta si [solicitudId] viene). Solo para un cliente
 /// nuevo (ADR-018): si la cédula ya es cliente, no se puede enviar.
 class PantallaNuevaSolicitud extends ConsumerStatefulWidget {
-  const PantallaNuevaSolicitud({super.key, this.solicitudId, this.fuente, this.lector});
+  const PantallaNuevaSolicitud({super.key, this.solicitudId, this.fuente, this.lector, this.preparador});
 
   final String? solicitudId;
 
-  /// Para pruebas: reemplazan la cámara/galería y el lector de la plataforma.
+  /// Para pruebas: reemplazan la cámara/galería, el lector y el preparador de la plataforma.
   final FuenteCaptura? fuente;
   final LectorDocumento? lector;
+  final PreparadorDocumento? preparador;
 
   @override
   ConsumerState<PantallaNuevaSolicitud> createState() => _EstadoNuevaSolicitud();
@@ -107,6 +111,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
 
   late final FuenteCaptura _fuente = widget.fuente ?? ref.read(fuenteCapturaProvider);
   LectorDocumento get _lector => widget.lector ?? lectorPlataforma(ref.read(clienteApiProvider));
+  PreparadorDocumento get _preparador => widget.preparador ?? preparadorPlataforma(ref.read(clienteApiProvider));
 
   ServicioSolicitudesApp? get _servicio => ref.read(servicioSolicitudesProvider);
   AlmacenSolicitudes? get _almacen => _servicio?.almacen;
@@ -305,26 +310,71 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
       ],
     );
     if (opcion == null) return;
-    final captura = opcion == 'camara' ? await _fuente.tomarFoto() : await _fuente.elegirImagen();
-    if (captura == null || !mounted) return;
-    setState(() {
-      _procesando = true;
-      _mensajeCaptura = null;
-    });
+    // Lado provisional: el primero que falte. La lectura lo corrige (frente o reverso).
+    final faltan = _faltantes(cfg);
+    final tipo = faltan.firstOrNull ?? cfg.documentosOpcionales.lastOrNull ?? cfg.tiposDocumento.first;
+    final esIdentidad = tipo.startsWith('cedula');
+    final camara = opcion == 'camara';
+    setState(() => _mensajeCaptura = null);
     try {
-      final gps = ubicacionActual();
-      final imagen = await procesarImagen(captura.bytes);
-      // Lado provisional: el primero que falte. La lectura lo corrige (frente o reverso).
-      final faltan = _faltantes(cfg);
-      final tipo = faltan.firstOrNull ?? cfg.documentosOpcionales.lastOrNull ?? cfg.tiposDocumento.first;
-      final ubicacion = await gps;
-      var doc = DocumentoLocal(
-        id: const Uuid().v7(),
+      while (mounted) {
+        final captura = camara ? await _fuente.tomarFoto() : await _fuente.elegirImagen();
+        if (captura == null || !mounted) return;
+        if (!esIdentidad) {
+          await _guardarImagen(cfg, captura, tipo, await procesarImagen(captura.bytes));
+          return;
+        }
+        // 1. Preparar: recorte, perspectiva y orientación por contenido. La original no se guarda.
+        setState(() => _procesando = true);
+        DocumentoPreparado? preparada;
+        try {
+          preparada = await _preparador.preparar(captura.bytes);
+        } on DocumentoNoDetectado {
+          preparada = null;
+        } finally {
+          if (mounted) setState(() => _procesando = false);
+        }
+        if (!mounted) return;
+        // 2. Previsualizar: sin documento detectado no se puede usar.
+        final decision = await mostrarVistaPrevia(context, imagen: preparada?.jpeg, camara: camara);
+        if (decision == DecisionVistaPrevia.repetir) continue;
+        if (decision == null || preparada == null || !mounted) return;
+        await _analizarYGuardar(cfg, captura, tipo, preparada);
+        return;
+      }
+    } on ImagenInvalida {
+      if (mounted) setState(() => _mensajeCaptura = TextosSolicitud.errorImagen);
+    } on ImagenNoLegible {
+      if (mounted) setState(() => _mensajeCaptura = TextosSolicitud.errorImagen);
+    } on ErrorConexion {
+      if (mounted) setState(() => _mensajeCaptura = TextosSolicitud.errorPreparar);
+    } on ErrorApi {
+      if (mounted) setState(() => _mensajeCaptura = TextosSolicitud.errorPreparar);
+    } finally {
+      if (mounted) setState(() => _procesando = false);
+    }
+    _cambio();
+  }
+
+  /// Comprime y guarda una imagen que no es del documento de identidad.
+  Future<void> _guardarImagen(ConfigSolicitud cfg, Captura captura, String tipo, ImagenProcesada imagen) async {
+    final ubicacion = await ubicacionActual();
+    final doc = _nuevoDocumento(captura, tipo, imagen, ubicacion);
+    await _guardarBorrador();
+    await _almacen?.guardarDocumento(doc);
+    if (mounted) setState(() => _docs = [..._docs, doc]);
+  }
+
+  DocumentoLocal _nuevoDocumento(Captura captura, String tipo, ImagenProcesada imagen, Gps? ubicacion,
+          {String? id, double? confianza}) =>
+      DocumentoLocal(
+        id: id ?? const Uuid().v7(),
         solicitudId: _id,
         tipo: tipo,
         origen: captura.origen,
         sha256: imagen.sha256,
         capturadoAt: captura.capturadoAt,
+        ocrConfianza: confianza,
         gpsLat: ubicacion?.lat,
         gpsLon: ubicacion?.lon,
         gpsPrecision: ubicacion?.precisionM,
@@ -332,61 +382,57 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
         miniatura: imagen.miniatura,
         orden: _docs.length,
       );
-      await _guardarBorrador();
-      await _almacen?.guardarDocumento(doc);
-      setState(() => _docs = [..._docs, doc]);
-      if (tipo.startsWith('cedula')) {
-        setState(() => _lectura = CobroEstadoProceso.procesando);
-        final leido = await _leer(doc, imagen, cfg);
-        if (leido != null) {
-          final lado = leido.lado;
-          final tipoLeido = lado == null ? doc.tipo : 'cedula_${lado.name}';
-          if (tipoLeido != doc.tipo && cfg.tiposDocumento.contains(tipoLeido)) {
-            // Si ese lado ya lo tenía otra imagen (se asignó sin poder leerla), se intercambian.
-            final otro = _docs.where((d) => d.id != doc.id && d.tipo == tipoLeido).firstOrNull;
-            if (otro != null) {
-              final o = otro.conTipo(doc.tipo);
-              await _almacen?.guardarDocumento(o);
-              _docs = [for (final d in _docs) d.id == o.id ? o : d];
-            }
-          }
-          doc = DocumentoLocal(
-            id: doc.id,
-            solicitudId: doc.solicitudId,
-            tipo: cfg.tiposDocumento.contains(tipoLeido) ? tipoLeido : doc.tipo,
-            origen: doc.origen,
-            sha256: doc.sha256,
-            capturadoAt: doc.capturadoAt,
-            ocrConfianza: leido.confianza,
-            gpsLat: doc.gpsLat,
-            gpsLon: doc.gpsLon,
-            gpsPrecision: doc.gpsPrecision,
-            contenido: doc.contenido,
-            miniatura: doc.miniatura,
-            orden: doc.orden,
-          );
-          await _almacen?.guardarDocumento(doc);
-          setState(() => _docs = [for (final d in _docs) d.id == doc.id ? doc : d]);
-        }
+
+  /// 3. Analizar la foto preparada a resolución completa; 4. comprimir; 5. guardar.
+  Future<void> _analizarYGuardar(ConfigSolicitud cfg, Captura captura, String tipo, DocumentoPreparado preparada) async {
+    setState(() => _procesando = true);
+    final gps = ubicacionActual();
+    // Mientras se analiza, la miniatura es la foto preparada (en memoria; aún no se guarda nada).
+    final id = const Uuid().v7();
+    final provisional = DocumentoLocal(
+      id: id,
+      solicitudId: _id,
+      tipo: tipo,
+      origen: captura.origen,
+      sha256: '',
+      capturadoAt: captura.capturadoAt,
+      miniatura: preparada.jpeg,
+      orden: _docs.length,
+    );
+    setState(() {
+      _docs = [..._docs, provisional];
+      _lectura = CobroEstadoProceso.procesando;
+    });
+    final leido = await _leer(provisional, preparada.jpeg, cfg);
+    final imagen = await procesarImagen(preparada.jpeg);
+    final lado = leido?.lado;
+    final tipoLeido = lado == null ? tipo : 'cedula_${lado.name}';
+    final tipoFinal = cfg.tiposDocumento.contains(tipoLeido) ? tipoLeido : tipo;
+    if (tipoFinal != tipo) {
+      // Si ese lado ya lo tenía otra imagen (se asignó sin poder leerla), se intercambian.
+      final otro = _docs.where((d) => d.id != id && d.tipo == tipoFinal).firstOrNull;
+      if (otro != null) {
+        final o = otro.conTipo(tipo);
+        await _almacen?.guardarDocumento(o);
+        _docs = [for (final d in _docs) d.id == o.id ? o : d];
       }
-    } on ImagenInvalida {
-      setState(() => _mensajeCaptura = TextosSolicitud.errorImagen);
-    } finally {
-      if (mounted) setState(() => _procesando = false);
     }
-    _cambio();
+    final doc = _nuevoDocumento(captura, tipoFinal, imagen, await gps, id: id, confianza: leido?.confianza);
+    await _guardarBorrador();
+    await _almacen?.guardarDocumento(doc);
+    if (mounted) setState(() => _docs = [for (final d in _docs) d.id == id ? doc : d]);
   }
 
-  /// OCR + extracción + rostro sobre la versión de lectura (más resolución que la guardada).
+  /// OCR + extracción + rostro sobre la foto preparada a resolución completa (más que la guardada).
   /// Devuelve la confianza del OCR y el lado reconocido, o null si no se pudo leer.
   Future<({double? confianza, LadoDocumento? lado})?> _leer(
     DocumentoLocal doc,
-    ImagenProcesada imagen,
+    Uint8List analisis,
     ConfigSolicitud cfg,
   ) async {
     final LecturaDocumento lectura;
     try {
-      lectura = await _lector.leer(imagen.lectura);
+      lectura = await _lector.leer(analisis);
     } on Exception {
       setState(() {
         _lectura = CobroEstadoProceso.fallido;
@@ -394,7 +440,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
       });
       return null;
     }
-    if (lectura.rostro != null) unawaited(_ponerAvatar(doc, imagen.lectura, lectura.rostro!));
+    if (lectura.rostro != null) unawaited(_ponerAvatar(doc, analisis, lectura.rostro!));
     final resultado = extractorPara(cfg.paisDocumento).extraer(lectura);
     final valores = resultado.campos;
     final controladores = {
