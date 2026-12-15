@@ -14,23 +14,40 @@ import 'tokens.dart';
 /// Barra de navegación: alto 44, botón circular a la izquierda, título centrado.
 /// Sin [alVolver] no hay botón; [derecha] ocupa el lado derecho (vacío por defecto).
 class CobroBarraNav extends StatelessWidget {
-  const CobroBarraNav({super.key, this.titulo, this.alVolver, this.derecha, this.formaVolver = CobroForma.chevronIzquierda});
+  const CobroBarraNav({
+    super.key,
+    this.titulo,
+    this.alVolver,
+    this.izquierda,
+    this.derecha,
+    this.formaVolver = CobroForma.chevronIzquierda,
+    this.ladosTexto = false,
+  });
   final String? titulo;
   final VoidCallback? alVolver;
+
+  /// Reemplaza al botón de volver (p. ej. "Cancelar").
+  final Widget? izquierda;
   final Widget? derecha;
   final CobroForma formaVolver;
+
+  /// Lados anchos para botones de texto ("Cancelar" / "Listo").
+  final bool ladosTexto;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final m = t.medidas;
+    final lado = ladosTexto ? m.barraNavTexto : m.barraNav;
     return SizedBox(
       height: m.barraNav,
       child: Row(
         children: [
           SizedBox(
-            width: m.barraNav,
-            child: alVolver == null
+            width: lado,
+            child: izquierda != null
+                ? Align(alignment: Alignment.centerLeft, child: izquierda)
+                : alVolver == null
                 ? null
                 : Align(
                     alignment: Alignment.centerLeft,
@@ -56,7 +73,7 @@ class CobroBarraNav extends StatelessWidget {
                   ),
           ),
           SizedBox(
-            width: m.barraNav,
+            width: lado,
             child: derecha == null ? null : Align(alignment: Alignment.centerRight, child: derecha),
           ),
         ],
@@ -175,7 +192,7 @@ class CobroGrupo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final base = sangria ?? t.espacios.sm + 2;
+    final base = sangria ?? t.espacios.fila;
     final filas = <Widget>[];
     for (var i = 0; i < hijos.length; i++) {
       if (i > 0) {
@@ -220,10 +237,26 @@ class CobroFila extends StatelessWidget {
     this.estiloEtiqueta,
     this.lineasValor = 1,
     this.semantica,
+    this.indicador,
+    this.opaca = false,
+    this.subtitulo,
+    this.expandirEtiqueta = false,
   });
+
+  /// Segunda línea bajo la etiqueta (13, gris). Con ella la etiqueta ocupa el espacio libre.
+  final String? subtitulo;
+
+  /// La etiqueta ocupa el espacio libre y [fin] queda a la derecha (filas de persona).
+  final bool expandirEtiqueta;
 
   final String? etiqueta;
   final Widget? inicio;
+
+  /// Junto a la etiqueta (p. ej. el punto de estado).
+  final Widget? indicador;
+
+  /// Atenuada y sin toque (opción no disponible).
+  final bool opaca;
   final String? valor;
   final Widget? fin;
   final bool chevron;
@@ -241,17 +274,40 @@ class CobroFila extends StatelessWidget {
     final c = t.colores;
     final e = t.espacios;
     final fila = t.tipografia.fila;
+    final persona = subtitulo != null || expandirEtiqueta;
+    final estilo = (estiloEtiqueta ?? fila).copyWith(color: estiloEtiqueta?.color ?? c.texto);
     final contenido = ConstrainedBox(
       constraints: BoxConstraints(minHeight: alto ?? t.medidas.fila),
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: e.sm + 2, vertical: lineasValor > 1 ? e.sm : 0),
+        padding: EdgeInsets.symmetric(horizontal: e.fila, vertical: lineasValor > 1 ? e.sm : 0),
         child: Row(
           children: [
             if (inicio != null) ...[inicio!, SizedBox(width: e.sm)],
-            if (etiqueta != null)
-              Text(etiqueta!, style: (estiloEtiqueta ?? fila).copyWith(color: estiloEtiqueta?.color ?? c.texto)),
+            if (etiqueta != null && persona)
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(etiqueta!, maxLines: 1, overflow: TextOverflow.ellipsis, style: estilo),
+                    if (subtitulo != null)
+                      Text(
+                        subtitulo!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.tipografia.legal.copyWith(color: c.textoSecundario),
+                      ),
+                  ],
+                ),
+              )
+            else if (etiqueta != null)
+              Text(etiqueta!, style: estilo),
+            if (indicador != null) ...[SizedBox(width: e.s), indicador!],
             SizedBox(width: e.sm),
-            Expanded(
+            if (persona)
+              ?fin
+            else
+              Expanded(
               child: valor == null
                   ? Align(alignment: Alignment.centerRight, child: fin ?? const SizedBox.shrink())
                   : Text(
@@ -262,7 +318,7 @@ class CobroFila extends StatelessWidget {
                       style: fila.copyWith(color: c.textoSecundario, height: lineasValor > 1 ? 1.35 : null),
                     ),
             ),
-            if (valor != null && fin != null) ...[SizedBox(width: e.s), fin!],
+            if (!persona && valor != null && fin != null) ...[SizedBox(width: e.s), fin!],
             if (chevron) ...[
               SizedBox(width: e.s),
               CobroTrazo(CobroForma.chevronDerecha, tamano: t.medidas.iconoChevron, trazo: 2.6, color: c.chevron),
@@ -272,6 +328,7 @@ class CobroFila extends StatelessWidget {
       ),
     );
     final etiquetaSem = semantica ?? [?etiqueta, ?valor].join(', ');
+    if (opaca) return Opacity(opacity: t.efectos.opacidadDeshabilitada, child: MergeSemantics(child: contenido));
     if (alTocar == null) return MergeSemantics(child: contenido);
     return Semantics(
       button: true,
@@ -337,7 +394,7 @@ class CobroFilaCampo extends StatelessWidget {
       child: ConstrainedBox(
         constraints: BoxConstraints(minHeight: t.medidas.fila),
         child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: e.sm + 2),
+          padding: EdgeInsets.symmetric(horizontal: e.fila),
           child: Row(
             children: [
               ExcludeSemantics(child: Text(etiqueta, style: fila.copyWith(color: error ? c.error : c.texto))),
@@ -400,7 +457,7 @@ class CobroTextoLegal extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: t.espacios.s - 2),
+      padding: EdgeInsets.symmetric(horizontal: t.espacios.textoGrupo),
       child: Text(texto, style: t.tipografia.legal.copyWith(color: color ?? t.colores.textoSecundario)),
     );
   }
@@ -663,9 +720,43 @@ class CobroChipFrase extends StatelessWidget {
       child: InkWell(
         onTap: alTocar,
         child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: t.espacios.sm + 2, vertical: t.espacios.s),
+          padding: EdgeInsets.symmetric(horizontal: t.espacios.fila, vertical: t.espacios.s),
           child: Text(texto, style: t.tipografia.chip.copyWith(color: t.colores.texto)),
         ),
+      ),
+    );
+  }
+}
+
+/// Miniatura de 48 dentro de una fila (radio 12). [marcada]: borde ámbar de 2 px (imagen con
+/// problema).
+class CobroMiniaturaFila extends StatelessWidget {
+  const CobroMiniaturaFila({super.key, required this.imagen, this.marcada = false, this.semantica});
+  final ImageProvider? imagen;
+  final bool marcada;
+  final String? semantica;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final c = t.colores;
+    final lado = t.medidas.miniaturaFila;
+    return Semantics(
+      image: true,
+      label: semantica,
+      excludeSemantics: true,
+      child: Container(
+        width: lado,
+        height: lado,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(color: c.botonCirculo, borderRadius: t.radios.bordeMiniaturaFila),
+        foregroundDecoration: marcada
+            ? BoxDecoration(
+                borderRadius: t.radios.bordeMiniaturaFila,
+                border: Border.all(color: c.advertenciaIndicador, width: 2),
+              )
+            : null,
+        child: imagen == null ? null : Image(image: imagen!, fit: BoxFit.cover, gaplessPlayback: true),
       ),
     );
   }

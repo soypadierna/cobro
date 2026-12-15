@@ -57,6 +57,12 @@ final CobroTokens tokensBase = CobroTokens(
     margenPantalla: 24,
     pantallaArriba: 28,
     pantallaAbajo: 32,
+    fila: 14,
+    modal: 18,
+    bloqueTexto: 22,
+    perfilAbajo: 26,
+    textoGrupo: 6,
+    montoArriba: 30,
   ),
   radios: const CobroRadios(
     s: 8, m: 16, tarjeta: 24, botonIcono: 28, bloque: 20, miniatura: 18, botonCarga: 26,
@@ -82,6 +88,7 @@ final CobroTokens tokensBase = CobroTokens(
     legal: _estilo(13, FontWeight.w400, alto: 1.45),
     montoGrande: _estilo(48, FontWeight.w800, alto: 1.1, tracking: -1),
     chip: _estilo(14, FontWeight.w600),
+    textoLargo: _estilo(17, FontWeight.w400, alto: 1.4),
   ),
   medidas: const CobroMedidas(
     icono: 24,
@@ -93,6 +100,7 @@ final CobroTokens tokensBase = CobroTokens(
     alturaFila: 56,
     miniatura: 48,
     barraNav: 44,
+    barraNavTexto: 90,
     botonNav: 32,
     botonCirculo: 28,
     iconoCirculo: 13,

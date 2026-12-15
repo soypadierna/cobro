@@ -895,14 +895,15 @@ class CobroFilaChip extends StatelessWidget {
 /// Bandera de un país dentro de un círculo (24). Assets SVG locales de cobro_core
 /// (flag-icons, MIT): nunca emojis ni descargas.
 class CobroBandera extends StatelessWidget {
-  const CobroBandera(this.pais, {super.key});
+  const CobroBandera(this.pais, {super.key, this.lado = ladoBase});
 
-  static const double lado = 24;
+  static const double ladoBase = 24;
 
   /// Países con bandera empaquetada (ISO 3166-1 alfa-2).
   static const Set<String> disponibles = {'CO', 'CR'};
 
   final String pais;
+  final double lado;
 
   @override
   Widget build(BuildContext context) {

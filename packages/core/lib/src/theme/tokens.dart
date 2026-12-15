@@ -197,6 +197,12 @@ class CobroEspacios {
     required this.margenPantalla,
     required this.pantallaArriba,
     required this.pantallaAbajo,
+    required this.fila,
+    required this.modal,
+    required this.bloqueTexto,
+    required this.perfilAbajo,
+    required this.textoGrupo,
+    required this.montoArriba,
   });
   final double xs;
   final double s;
@@ -212,6 +218,24 @@ class CobroEspacios {
   final double pantallaArriba;
   final double pantallaAbajo;
 
+  /// Relleno horizontal de una fila y sangría del separador: 14.
+  final double fila;
+
+  /// Relleno horizontal de un modal grande: 18.
+  final double modal;
+
+  /// Relleno del texto bajo la imagen de la vista previa y margen sobre el avatar: 22.
+  final double bloqueTexto;
+
+  /// Margen bajo el avatar grande: 26.
+  final double perfilAbajo;
+
+  /// Sangría de un texto suelto alineado con las filas: 6.
+  final double textoGrupo;
+
+  /// Margen sobre el monto grande: 30.
+  final double montoArriba;
+
   static CobroEspacios lerp(CobroEspacios a, CobroEspacios b, double t) => CobroEspacios(
     xs: _lerp(a.xs, b.xs, t),
     s: _lerp(a.s, b.s, t),
@@ -222,6 +246,12 @@ class CobroEspacios {
     margenPantalla: _lerp(a.margenPantalla, b.margenPantalla, t),
     pantallaArriba: _lerp(a.pantallaArriba, b.pantallaArriba, t),
     pantallaAbajo: _lerp(a.pantallaAbajo, b.pantallaAbajo, t),
+    fila: _lerp(a.fila, b.fila, t),
+    modal: _lerp(a.modal, b.modal, t),
+    bloqueTexto: _lerp(a.bloqueTexto, b.bloqueTexto, t),
+    perfilAbajo: _lerp(a.perfilAbajo, b.perfilAbajo, t),
+    textoGrupo: _lerp(a.textoGrupo, b.textoGrupo, t),
+    montoArriba: _lerp(a.montoArriba, b.montoArriba, t),
   );
 }
 
@@ -321,6 +351,7 @@ class CobroTipografia {
     required this.legal,
     required this.montoGrande,
     required this.chip,
+    required this.textoLargo,
   });
 
   /// Título de pantalla: 32, extra negrita (800), tracking −0.5.
@@ -377,6 +408,9 @@ class CobroTipografia {
   final TextStyle chip;
 
 
+  /// Texto libre de varias líneas (nota): 17 con interlineado 1.4.
+  final TextStyle textoLargo;
+
   static CobroTipografia lerp(CobroTipografia a, CobroTipografia b, double t) => CobroTipografia(
     tituloPantalla: TextStyle.lerp(a.tituloPantalla, b.tituloPantalla, t)!,
     titulo: TextStyle.lerp(a.titulo, b.titulo, t)!,
@@ -397,6 +431,7 @@ class CobroTipografia {
     legal: TextStyle.lerp(a.legal, b.legal, t)!,
     montoGrande: TextStyle.lerp(a.montoGrande, b.montoGrande, t)!,
     chip: TextStyle.lerp(a.chip, b.chip, t)!,
+    textoLargo: TextStyle.lerp(a.textoLargo, b.textoLargo, t)!,
   );
 }
 
@@ -432,6 +467,7 @@ class CobroMedidas {
     required this.banderaFila,
     required this.alturaNota,
     required this.margenModalGrande,
+    required this.barraNavTexto,
   });
   final double icono;
   final double iconoGrande;
@@ -514,6 +550,9 @@ class CobroMedidas {
   /// Borde superior de un modal grande: 54.
   final double margenModalGrande;
 
+  /// Lados de la barra con botones de texto ("Cancelar" / "Listo"): 90.
+  final double barraNavTexto;
+
   static CobroMedidas lerp(CobroMedidas a, CobroMedidas b, double t) => CobroMedidas(
     icono: _lerp(a.icono, b.icono, t),
     iconoGrande: _lerp(a.iconoGrande, b.iconoGrande, t),
@@ -543,6 +582,7 @@ class CobroMedidas {
     banderaFila: _lerp(a.banderaFila, b.banderaFila, t),
     alturaNota: _lerp(a.alturaNota, b.alturaNota, t),
     margenModalGrande: _lerp(a.margenModalGrande, b.margenModalGrande, t),
+    barraNavTexto: _lerp(a.barraNavTexto, b.barraNavTexto, t),
   );
 }
 
