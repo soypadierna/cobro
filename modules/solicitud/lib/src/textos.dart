@@ -41,6 +41,7 @@ abstract final class TextosSolicitud {
   static const sinDocumento = 'Sin documento';
   static String ladoRepetido(String lado) => 'Las dos imágenes son del $lado';
   static const reemplazaUna = 'Quita una y agrega la del otro lado';
+  static const noReconocido = 'No reconocimos el documento, toma la foto de nuevo';
   static const ladosNombre = {'frente': 'frente', 'reverso': 'reverso'};
   static const preparando = 'Preparando la foto…';
   static const errorPreparar = 'No se pudo preparar la foto. Revisa la conexión e intenta de nuevo.';

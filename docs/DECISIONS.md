@@ -328,6 +328,8 @@ Formato: contexto, decisión y consecuencias. Una ADR aceptada no se edita: se r
 
 ---
 
+**Actualización (Ajustes 2).** Se quitó el selector manual "Documento": el tipo lo reconoce la lectura y, si no se puede (con más de un tipo posible), la lectura falla y se pide otra foto. El formato del número lo define cada extractor de país.
+
 ## ADR-020 — Una sola transición de modal, en core
 
 **Contexto.** ADR-019 usó las hojas Cupertino del SDK y "Nueva solicitud" era un modal. Se pidió que "Nueva solicitud" sea una pantalla normal y que todos los modales (selectores, fiador, nota, fecha, país, origen de la imagen, vista previa, confirmaciones) compartan una transición propia, definida en un solo lugar.

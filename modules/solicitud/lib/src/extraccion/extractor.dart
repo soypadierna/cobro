@@ -136,6 +136,17 @@ abstract class ExtractorDocumento {
   /// Tipos de identificación que reconoce; el primero es el que se asume si no se reconoce.
   List<String> get identificaciones;
 
+  /// Número de identificación con espacios para mostrarlo (nunca puntos ni guiones). Lo que no
+  /// sean solo dígitos se devuelve tal cual.
+  String formatear(String numero, String identificacion) {
+    final limpio = numero.replaceAll(RegExp(r'[\s.\-]'), '');
+    if (limpio.isEmpty || !RegExp(r'^\d+$').hasMatch(limpio)) return numero.trim();
+    return formatearDigitos(limpio, identificacion);
+  }
+
+  @protected
+  String formatearDigitos(String digitos, String identificacion);
+
   @protected
   ResultadoExtraccion extraerPasada(LecturaDocumento l);
 
@@ -158,6 +169,16 @@ abstract class ExtractorDocumento {
       lado: _masComun([for (final p in parciales) ?p.lado]),
     );
   }
+}
+
+String _grupos(String d, int n, {required bool desdeDerecha}) {
+  final b = StringBuffer();
+  for (var i = 0; i < d.length; i++) {
+    final corte = desdeDerecha ? (d.length - i) % n == 0 : i % n == 0;
+    if (i > 0 && corte) b.write(' ');
+    b.write(d[i]);
+  }
+  return b.toString();
 }
 
 T? _masComun<T>(List<T> v) {
@@ -460,6 +481,10 @@ class ExtractorColombia extends ExtractorDocumento {
   @override
   List<String> get identificaciones => const [TiposIdentificacion.cedula];
 
+  /// Miles desde la derecha: "1 234 567 890".
+  @override
+  String formatearDigitos(String d, String identificacion) => _grupos(d, 3, desdeDerecha: true);
+
   static final _cedula = RegExp(r'(?<![\d.])(\d{1,3}(?:\.\d{3}){1,3}|\d{6,10})(?![\d.])');
 
   @override
@@ -516,6 +541,14 @@ class ExtractorCostaRica extends ExtractorDocumento {
 
   @override
   List<String> get identificaciones => const [TiposIdentificacion.cedula, TiposIdentificacion.dimex];
+
+  /// Cédula (9 dígitos): "1 1234 0567". DIMEX: de a 4 desde la izquierda, "1558 1234 5678".
+  @override
+  String formatearDigitos(String d, String identificacion) {
+    if (identificacion == TiposIdentificacion.dimex) return _grupos(d, 4, desdeDerecha: false);
+    if (d.length == 9) return '${d.substring(0, 1)} ${d.substring(1, 5)} ${d.substring(5)}';
+    return d;
+  }
 
   static final _cedula = RegExp(r'(?<![\d<])([1-9])[\s.\-]?(\d{4})[\s.\-]?(\d{4})(?![\d<])');
   static final _dimex = RegExp(r'(?<!\d)(1\d{10,11})(?!\d)');

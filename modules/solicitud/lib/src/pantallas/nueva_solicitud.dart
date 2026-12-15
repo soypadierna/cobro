@@ -32,14 +32,15 @@ class FormateadorMiles extends TextInputFormatter {
   }
 }
 
-/// Agrupa la cédula con espacios según el país mientras se escribe.
+/// Agrupa el número con espacios según el país y el tipo mientras se escribe.
 class FormateadorCedula extends TextInputFormatter {
-  FormateadorCedula(this.pais);
+  FormateadorCedula(this.pais, this.tipo);
   final String pais;
+  final String tipo;
 
   @override
   TextEditingValue formatEditUpdate(TextEditingValue anterior, TextEditingValue nuevo) {
-    final t = formatearCedula(nuevo.text, pais);
+    final t = formatearCedula(nuevo.text, pais, tipo: tipo);
     return TextEditingValue(
       text: t,
       selection: TextSelection.collapsed(offset: t.length),
@@ -81,9 +82,8 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
   String? _fechaIso;
   String? _paisTelefono;
 
-  /// Tipo de identificación (cédula, DIMEX…): lo reconoce la lectura o lo elige el usuario.
+  /// Tipo de identificación (cédula, DIMEX…): lo reconoce la lectura (no se elige a mano).
   String? _identificacion;
-  bool _identificacionElegida = false;
 
   /// Confianza de cada campo llenado por la lectura: una lectura peor no pisa una mejor.
   final Map<CampoDocumento, double> _confianzas = {};
@@ -95,8 +95,9 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
   /// Lado reconocido por la lectura de cada imagen (id → lado).
   final Map<String, LadoDocumento> _ladosLeidos = {};
 
-  /// Dos imágenes del mismo lado: se marcan y no se puede continuar hasta quitar una.
-  ({LadoDocumento lado, Set<String> docs})? _ladoRepetido;
+  /// Problema con las imágenes del documento (mismo lado dos veces, documento no reconocido…):
+  /// las imágenes se marcan y no se puede continuar hasta quitar una.
+  ({String motivo, String titulo, String? detalle, Set<String> docs})? _problema;
   Uint8List? _avatar;
   String? _avatarDe;
 
@@ -165,7 +166,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     final previa = almacen == null ? null : await almacen.obtener(_id);
     if (previa != null) {
       _docs = await almacen!.documentos(_id);
-      _cedula.text = formatearCedula(previa.cedula, _paisDocumento);
+      _cedula.text = formatearCedula(previa.cedula, _paisDocumento, tipo: previa.tipoIdentificacion);
       _nombres.text = previa.nombres;
       _apellidos.text = previa.apellidos;
       _fechaIso = previa.fechaNacimiento;
@@ -441,7 +442,14 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
       if (lado != null && _ladosLeidos[otro.id] == lado) {
         // Las dos son del mismo lado: se avisa y se marcan las dos; la nueva queda en el que falta.
         tipoFinal = libre;
-        setState(() => _ladoRepetido = (lado: lado, docs: {otro.id, id}));
+        setState(
+          () => _problema = (
+            motivo: 'lado_repetido',
+            titulo: TextosSolicitud.ladoRepetido(TextosSolicitud.ladosNombre[lado.name]!),
+            detalle: TextosSolicitud.reemplazaUna,
+            docs: {otro.id, id},
+          ),
+        );
       } else {
         // Ese lado lo tenía otra imagen que no se pudo leer: pasa al que queda.
         final o = otro.conTipo(tipoFinal == tipo ? libre : tipo);
@@ -484,7 +492,15 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     var cedulaCambio = false;
     setState(() {
       final id = resultado.identificacion;
-      if (id != null && !_identificacionElegida && cfg.identificaciones.containsKey(id)) _identificacion = id;
+      if (id != null && cfg.identificaciones.containsKey(id)) {
+        _identificacion = id;
+        // Otra imagen del mismo documento dijo el tipo: ya no falta reconocerlo.
+        if (_problema?.motivo == 'no_reconocido') _problema = null;
+      }
+      // Con más de un tipo posible, una imagen sin tipo reconocido (y ninguno antes) no se usa.
+      if (cfg.identificaciones.length > 1 && id == null && _identificacion == null) {
+        _problema = (motivo: 'no_reconocido', titulo: TextosSolicitud.noReconocido, detalle: null, docs: {doc.id});
+      }
       for (final e in valores.entries) {
         final c = controladores[e.key];
         final actual = e.key == CampoDocumento.fechaNacimiento ? (_fechaIso ?? '') : c!.text;
@@ -501,7 +517,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
         if (e.key == CampoDocumento.fechaNacimiento) {
           _fechaIso = valor;
         } else if (e.key == CampoDocumento.cedula) {
-          final nueva = formatearCedula(valor, cfg.paisDocumento);
+          final nueva = formatearCedula(valor, cfg.paisDocumento, tipo: _tipoId(cfg));
           cedulaCambio = nueva != c!.text;
           c.text = nueva;
         } else {
@@ -535,31 +551,12 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     await mostrarCobroVisorImagen(context, titulo: TextosSolicitud.tipo(d.tipo), imagen: MemoryImage(bytes));
   }
 
-  Future<void> _elegirIdentificacion(ConfigSolicitud cfg) async {
-    final i = await mostrarCobroHojaOpciones<String>(
-      context,
-      titulo: TextosSolicitud.documento,
-      opciones: [
-        for (final k in cfg.identificaciones.keys)
-          CobroOpcionHoja(
-            valor: k,
-            etiqueta: TextosSolicitud.identificacion(k),
-            detalle: cfg.requeridos(k).map(TextosSolicitud.tipoCorto).join(' + '),
-          ),
-      ],
-    );
-    if (i == null) return;
-    _identificacion = i;
-    _identificacionElegida = true;
-    _cambio();
-  }
-
   Future<void> _quitar(DocumentoLocal d) async {
     await _almacen?.quitarDocumento(d.id);
     setState(() {
       _docs = _docs.where((x) => x.id != d.id).toList();
       _ladosLeidos.remove(d.id);
-      if (_ladoRepetido?.docs.contains(d.id) ?? false) _ladoRepetido = null;
+      if (_problema?.docs.contains(d.id) ?? false) _problema = null;
       if (_avatarDe == d.id) {
         _avatar = null;
         _avatarDe = null;
@@ -694,7 +691,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     final fecha = _fechaIso;
     return !_procesando &&
         _faltantes(cfg).isEmpty &&
-        _ladoRepetido == null &&
+        _problema == null &&
         identificacionValida(_cedula.text, pais: cfg.paisDocumento, tipo: _tipoId(cfg)) &&
         !_esCliente &&
         !_verificandoCedula &&
@@ -750,13 +747,9 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     if (_mensajeCaptura != null) {
       return CobroEstadoLectura(estado: CobroEstadoProceso.fallido, titulo: _mensajeCaptura!, subtitulo: falta);
     }
-    final repetido = _ladoRepetido;
-    if (repetido != null) {
-      return CobroEstadoLectura(
-        estado: CobroEstadoProceso.fallido,
-        titulo: TextosSolicitud.ladoRepetido(TextosSolicitud.ladosNombre[repetido.lado.name]!),
-        subtitulo: TextosSolicitud.reemplazaUna,
-      );
+    final problema = _problema;
+    if (problema != null) {
+      return CobroEstadoLectura(estado: CobroEstadoProceso.fallido, titulo: problema.titulo, subtitulo: problema.detalle);
     }
     final estado = _lectura ?? (_procesando ? CobroEstadoProceso.procesando : null);
     if (estado == null) return null;
@@ -854,7 +847,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
                 etiquetaQuitar: TextosSolicitud.quitarImagen(TextosSolicitud.tipoCorto(d.tipo)),
                 alTocar: d.contenido == null && d.miniatura == null ? null : () => _verImagen(d),
                 alQuitar: _procesando ? null : () => _quitar(d),
-                marcada: _ladoRepetido?.docs.contains(d.id) ?? false,
+                marcada: _problema?.docs.contains(d.id) ?? false,
               ),
           ],
           estado: _estadoLectura(cfg),
@@ -865,7 +858,8 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
             key: const Key('solicitud.datos'),
             nombre: nombre.isEmpty ? TextosSolicitud.completaDatos : nombre,
             nombreVacio: nombre.isEmpty,
-            detalle: _cedula.text,
+            // Tipo y número: "Cédula · 1 1234 0567" (el tipo lo reconoce la lectura).
+            detalle: _cedula.text.isEmpty ? '' : '${TextosSolicitud.identificacion(tipoId)} · ${_cedula.text}',
             avatar: _avatar == null ? null : MemoryImage(_avatar!),
             desplegado: _desplegado,
             alAlternar: () => setState(() => _desplegado = !_desplegado),
@@ -894,15 +888,6 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
                   ),
                 ],
               ),
-              if (cfg.identificaciones.length > 1)
-                CobroFilaChip(
-                  key: const Key('solicitud.identificacion'),
-                  icono: Icons.badge_outlined,
-                  titulo: TextosSolicitud.documento,
-                  valor: TextosSolicitud.identificacion(tipoId),
-                  compacta: true,
-                  alTocar: () => _elegirIdentificacion(cfg),
-                ),
               CobroGrupoCampos(
                 hijos: [
                   CobroCampoEnLinea(
@@ -912,7 +897,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
                     focusNode: _focos[CampoDocumento.cedula],
                     // Todos los formatos admitidos son solo dígitos (ADR-019).
                     teclado: TextInputType.number,
-                    formateadores: [FormateadorCedula(cfg.paisDocumento)],
+                    formateadores: [FormateadorCedula(cfg.paisDocumento, tipoId)],
                     dudoso: _dudosos.contains(CampoDocumento.cedula),
                     error: cedulaMala ? TextosSolicitud.numeroInvalido : null,
                     alCambiar: (_) => _editado(CampoDocumento.cedula),

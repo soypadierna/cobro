@@ -160,6 +160,9 @@ void main() {
       expect(formatearCedula('112340567', 'CR'), '1 1234 0567');
       expect(formatearCedula('1.234.567.890', 'CO'), '1 234 567 890');
       expect(formatearCedula('52345678', 'CO'), '52 345 678');
+      // Cada extractor define su formato: DIMEX de a 4 desde la izquierda.
+      expect(formatearCedula('155812345678', 'CR', tipo: 'dimex'), '1558 1234 5678');
+      expect(formatearCedula('15581234567', 'CR', tipo: 'dimex'), '1558 1234 567');
       expect(cedulaLimpia('1 1234 0567'), '112340567');
       expect(fechaCorta('1988-03-14'), '14 mar 1988');
       expect(fechaCorta('1974-09-02'), '2 sept 1974');
@@ -463,7 +466,8 @@ void main() {
     expect(find.text('ERIKSSON'), findsOneWidget);
     expect(find.text('ANNA MARIA'), findsOneWidget);
     expect(find.text('12 ago 1974'), findsOneWidget);
-    expect(find.text('1 234 567 890'), findsNWidgets(2)); // encabezado y campo
+    expect(find.text('1 234 567 890'), findsOneWidget); // campo
+    expect(find.text('Cédula · 1 234 567 890'), findsOneWidget); // encabezado: tipo y número
     expect(find.text('ANNA MARIA ERIKSSON'), findsOneWidget);
     // El avatar es el rostro recortado (no el ícono de persona).
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
@@ -599,7 +603,12 @@ void main() {
     expect(find.byType(CobroMiniaturaCarga), findsNothing);
   });
 
-  Future<void> abrir(WidgetTester tester, {required FuenteFalsa fuente, required LectorFalso lector}) async {
+  Future<void> abrir(
+    WidgetTester tester, {
+    required FuenteFalsa fuente,
+    required LectorFalso lector,
+    Map<String, Object> config = configSolicitud,
+  }) async {
     tester.view.physicalSize = const Size(1200, 4200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -612,15 +621,15 @@ void main() {
           logoAsset: 'x.png',
           moneda: Moneda(codigo: 'COP', decimales: 0),
         )),
-        sesionProvider.overrideWithValue(const Sesion(
+        sesionProvider.overrideWithValue(Sesion(
           usuarioId: 'u1',
           usuario: 'ana',
           nombre: 'Ana',
           rol: 'analista',
-          permisos: {'solicitud.crear'},
+          permisos: const {'solicitud.crear'},
           tenant: 'demo',
-          modulos: ['clientes', 'solicitud'],
-          configModulos: {'solicitud': configSolicitud},
+          modulos: const ['clientes', 'solicitud'],
+          configModulos: {'solicitud': config},
         )),
         registroModulosProvider.overrideWithValue(RegistroModulos.crear([ModuloClientesFalso(), SolicitudModule()])),
         servicioSolicitudesProvider.overrideWithValue(null),
@@ -641,13 +650,14 @@ void main() {
       }
     });
     await tester.pumpAndSettle();
-    // Las dos fotos en una sola vista previa.
-    expect(find.byKey(const Key('vista.imagen.0')), findsOneWidget);
-    expect(find.byKey(const Key('vista.imagen.1')), findsOneWidget);
+    // Todas las fotos en una sola vista previa.
+    for (var i = 0; i < fuente.porVez; i++) {
+      expect(find.byKey(Key('vista.imagen.$i')), findsOneWidget);
+    }
     await tester.tap(find.byKey(const Key('vista.usar')));
     await tester.runAsync(() async {
       bool listo() =>
-          find.byType(CobroMiniaturaCarga).evaluate().length == 2 &&
+          find.byType(CobroMiniaturaCarga).evaluate().length == fuente.porVez &&
           tester.widget<CobroZonaCarga>(find.byType(CobroZonaCarga)).alAgregar != null;
       for (var i = 0; i < 100 && !listo(); i++) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -679,4 +689,72 @@ void main() {
     expect(find.text(TextosSolicitud.ladoRepetido('reverso')), findsNothing);
     expect(tester.widget<CobroMiniaturaCarga>(find.byType(CobroMiniaturaCarga)).marcada, isFalse);
   });
+
+  testWidgets('tipo de documento automático: sin reconocerlo la lectura falla y no se continúa', (tester) async {
+    final cr = <String, Object>{
+      ...configSolicitud,
+      'identificaciones': {
+        'cedula': ['cedula_frente', 'cedula_reverso'],
+        'dimex': ['cedula_frente'],
+      },
+      'pais_documento': 'CR',
+      'pais_telefono': 'CR',
+    };
+    // Texto y rostro sin nada que diga si es cédula o DIMEX.
+    const ambiguo = LecturaDocumento(
+      lineas: [LineaOcr('DOCUMENTO DE PRUEBA', 0.9), LineaOcr('NOMBRE ANA', 0.9)],
+      confianza: 0.9,
+      rostro: RectanguloRostro(20, 10, 30, 30),
+    );
+    await abrir(tester, fuente: FuenteFalsa(), lector: LectorFalso(lecturas: const [ambiguo]), config: cr);
+    expect(find.text(TextosSolicitud.noReconocido), findsOneWidget);
+    expect(tester.widget<CobroMiniaturaCarga>(find.byType(CobroMiniaturaCarga)).marcada, isTrue);
+    // No hay selector manual del tipo.
+    expect(find.byKey(const Key('solicitud.identificacion')), findsNothing);
+  });
+
+  testWidgets('tipo de documento: el otro lado lo reconoce y se levanta el aviso', (tester) async {
+    final cr = <String, Object>{
+      ...configSolicitud,
+      'identificaciones': {
+        'cedula': ['cedula_frente', 'cedula_reverso'],
+        'dimex': ['cedula_frente'],
+      },
+      'pais_documento': 'CR',
+      'pais_telefono': 'CR',
+    };
+    const sinTipo = LecturaDocumento(lineas: [LineaOcr('REVERSO DE PRUEBA', 0.9)], confianza: 0.9);
+    const cedula = LecturaDocumento(
+      lineas: [LineaOcr('CEDULA DE IDENTIDAD', 0.9), LineaOcr('1 1234 0567', 0.9)],
+      confianza: 0.9,
+      rostro: RectanguloRostro(20, 10, 30, 30),
+    );
+    await abrir(tester, fuente: FuenteFalsa(porVez: 2), lector: LectorFalso(lecturas: const [sinTipo, cedula]), config: cr);
+    expect(find.text(TextosSolicitud.noReconocido), findsNothing);
+    expect(find.text('Cédula · 1 1234 0567'), findsOneWidget);
+  });
+
+  testWidgets('tipo de documento automático: DIMEX reconocido en el encabezado', (tester) async {
+    final cr = <String, Object>{
+      ...configSolicitud,
+      'identificaciones': {
+        'cedula': ['cedula_frente', 'cedula_reverso'],
+        'dimex': ['cedula_frente'],
+      },
+      'pais_documento': 'CR',
+      'pais_telefono': 'CR',
+    };
+    const dimex = LecturaDocumento(
+      lineas: [
+        LineaOcr('DIRECCION GENERAL DE MIGRACION Y EXTRANJERIA', 0.9),
+        LineaOcr('Documento No. 155812345678', 0.9),
+      ],
+      confianza: 0.9,
+      rostro: RectanguloRostro(20, 10, 30, 30),
+    );
+    await abrir(tester, fuente: FuenteFalsa(), lector: LectorFalso(lecturas: const [dimex]), config: cr);
+    expect(find.text(TextosSolicitud.noReconocido), findsNothing);
+    expect(find.text('DIMEX · 1558 1234 5678'), findsOneWidget);
+  });
 }
+
