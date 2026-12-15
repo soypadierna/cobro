@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ESTADOS, ErrorContrato, SolicitudNoEncontrada, type FastifyInstance, type ModuleContext } from '../../core/src/sdk.js';
-import { esquemaEnvio } from './datos.js';
+import { esquemaCedula, esquemaEnvio } from './datos.js';
 import { tieneMetadatos, tipoImagen } from './imagen.js';
 import { ErrorDocumentoNoCoincide, type Actor, type ServicioSolicitudes } from './servicio.js';
 
@@ -11,7 +11,7 @@ const VER_TODAS = 'solicitud.ver_todas';
 
 const esquemaId = z.object({ id: z.uuid() });
 const esquemaCedulaActiva = z.object({
-  cedula: esquemaEnvio.shape.cedula,
+  cedula: esquemaCedula,
   excluir: z.uuid().nullable().default(null),
 });
 const esquemaLista = z.object({

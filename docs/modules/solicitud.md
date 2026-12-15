@@ -59,8 +59,9 @@ La moneda es la del cliente (`moneda.codigo` del yaml): el monto se muestra con 
 
 | Tabla | Columnas clave | Sensible | Notas |
 |---|---|---|---|
-| `solicitudes` | `id` (UUIDv7 de la app), `estado`, `tipo_identificacion` (`cedula` \| `dimex`, `003_tipo_identificacion.sql`), `cedula_cifrada`, `cedula_hmac`, `fecha_nacimiento_cifrada`, `telefono_cifrado`, `monto_solicitado`, `monto_aprobado`, `metodo`, `fiador_cliente_id`, `consentimiento_at`, `consentimiento_version`, `creado_por`, `version` | Sí | Cédula, fecha y teléfono cifrados (ADR-016). `telefono_cifrado` llega en `002_telefono.sql` y es `NULL` solo en filas previas a ADR-018; `cliente_id` queda en `NULL`. `CHECK monto_aprobado <= monto_solicitado`. Índice único parcial por `cedula_hmac` en estados activos |
+| `solicitudes` | `id` (UUIDv7 de la app), `estado`, `tipo_identificacion` (`cedula` \| `dimex`, `003_tipo_identificacion.sql`), `cedula_cifrada`, `cedula_hmac`, `fecha_nacimiento_cifrada`, `telefono_cifrado`, `monto_solicitado`, `monto_aprobado`, `metodo`, `consentimiento_at`, `consentimiento_version`, `creado_por`, `version` | Sí | Cédula, fecha y teléfono cifrados (ADR-016). `telefono_cifrado` llega en `002_telefono.sql` y es `NULL` solo en filas previas a ADR-018; `cliente_id` queda en `NULL`. `CHECK monto_aprobado <= monto_solicitado`. Índice único parcial por `cedula_hmac` en estados activos |
 | `solicitud_documentos` | `id` (= id del archivo), `tipo`, `origen` (camara/galeria), `gps_cifrado`, `capturado_at`, `sha256`, `ocr_confianza` | Sí | La imagen vive en `archivos` (sin EXIF; se rechaza si lo trae) |
+| `solicitud_fiadores` | `solicitud_id`, `cliente_id`, `orden` (`004_fiadores.sql`, ADR-024) | No | Un fiador por fila, en orden; sin repetir por solicitud |
 | `solicitud_eventos` | `de_estado`, `a_estado`, `actor`, `motivo`, `monto`, `at` | No | Append-only |
 
 **Estados:** `enviada → en_revision → aprobada | rechazada | devuelta`, y `devuelta → enviada` al corregir.
@@ -74,7 +75,7 @@ La moneda es la del cliente (`moneda.codigo` del yaml): el monto se muestra con 
 - monto en el rango de la config;
 - método de la config;
 - consentimiento aceptado, con fecha y versión del texto;
-- fiador existente y apto (`ClientesBackendContract`);
+- fiadores (ADR-024): hasta `max_fiadores`, sin repetir, cada uno existente y apto (`ClientesBackendContract`);
 - sin otra solicitud activa con la misma cédula;
 - frente y reverso del mismo documento (CR, cédula con los dos lados; `documento_no_coincide`): la API relee las dos imágenes guardadas con el servicio `ocr` (`POST /comparar`, extractor de Costa Rica en Python, `infra/ocr/extractor_cr.py`) y compara tipo y número. El servicio solo responde `coincide`/`motivo`, nunca los valores. El intento queda en `auditoria` con la acción `documento_no_coincide`, sin valores (en línea, en una transacción aparte porque el envío se deshace). Si el servicio no responde no se bloquea: se audita `documento_no_verificado`.
 

@@ -7,7 +7,7 @@ import { z } from 'zod';
  */
 
 /** Control con el que se edita el campo. */
-export type ControlConfig = 'lista' | 'numero' | 'moneda' | 'seleccion' | 'interruptor';
+export type ControlConfig = 'lista' | 'numero' | 'moneda' | 'seleccion' | 'interruptor' | 'texto';
 
 /** Quién puede cambiar el campo: el jefe del cliente (PUT /config/modulos/:id) o solo la plataforma. */
 export type EditorConfig = 'jefe' | 'superadmin';

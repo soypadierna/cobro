@@ -417,3 +417,22 @@ Formato: contexto, decisión y consecuencias. Una ADR aceptada no se edita: se r
 **Consecuencias.**
 - Se puede revisar si el servidor tiene GPU o si el set crece y Tesseract cae: el contenedor de prueba se rehace con el Dockerfile y `servidor_paddle.py` descritos aquí (reemplaza `servidor.ocr`).
 - Con 5 imágenes, la medición dice poco de la generalidad: los ajustes de P7 pueden estar adaptados a este set. Cada imagen real nueva que se agregue al set mejora la estimación.
+
+---
+
+## ADR-024 — Varios fiadores por solicitud y consentimiento sin casilla
+
+**Contexto.** El rediseño de "Nueva solicitud" (Fase 1) permite añadir varios fiadores (una fila por fiador y "Añadir otro fiador") y quita la casilla de consentimiento: el texto legal queda sobre el botón "Enviar a revisión". Hasta ahora `solicitudes.fiador_cliente_id` guardaba un solo fiador y la app exigía marcar la casilla.
+
+**Decisión.**
+- **Fiadores en su propia tabla.** `004_fiadores.sql` crea `solicitud_fiadores (id, solicitud_id, cliente_id, orden)` con `UNIQUE (solicitud_id, orden)` y `UNIQUE (solicitud_id, cliente_id)`. Copia los fiadores que ya había (orden 1) y borra `fiador_cliente_id`. La tabla se audita como las demás; `id` existe para que la auditoría tenga `entidad_id`.
+- **Contrato.** El envío trae `fiadores: string[]` (ids de cliente, en orden) en vez de `fiador_cliente_id`. `DetalleSolicitud.fiadores` reemplaza a `fiadorClienteId`. Un envío con `fiador_cliente_id` (outbox de una app anterior) se lee como `fiadores` de uno o de ninguno.
+- **Validación en el servidor**, para cada envío y reenvío: como máximo `max_fiadores` (config del módulo, por defecto 2; 0 = sin fiadores) → `demasiados_fiadores`; sin repetir → `fiador_repetido`; cada uno existe (`fiador_no_encontrado`) y es apto (`fiador_no_apto`, con el motivo del contrato de clientes). El solicitante nunca es su propio fiador: la solicitud solo se crea para una cédula que no es cliente (ADR-018), y un fiador siempre lo es. La app aplica las mismas reglas antes de enviar: excluye al solicitante y a los ya añadidos de la búsqueda, muestra los no aptos sin dejarlos elegir y quita "Añadir fiador" al llegar al máximo.
+- **Consentimiento sin casilla.** El texto y su versión están en la config del módulo: `consentimiento_texto` y `consentimiento_version` (los dos `superadmin`). La app muestra el texto sobre el botón. Al enviar manda `consentimiento {aceptado: true, at, version}` con la versión del texto que mostró. El servidor guarda `consentimiento_at` y `consentimiento_version` como antes. No compara la versión con la config actual, porque una solicitud hecha sin conexión pudo mostrar la versión anterior: lo que se guarda es la versión que vio el solicitante.
+- **Frases rápidas de la nota** en la config (`notas_rapidas`, editor `jefe`).
+- Se agrega el control `texto` a la config declarada (ADR-022) para los dos campos de consentimiento.
+
+**Consecuencias.**
+- `004_fiadores.sql` es de un solo sentido: borra la columna después de copiar sus datos.
+- Cambiar el texto del consentimiento exige cambiar su versión. Hoy solo se hace con el yaml y `--forzar-config` (no hay sesiones de superadmin, ADR-022).
+- `backend/core/test/solicitud.test.ts` cubre el orden, las repeticiones, el máximo, los no aptos e inexistentes, el envío de una app anterior y la versión del consentimiento guardada.

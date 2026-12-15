@@ -19,13 +19,29 @@ export const esquemaDocumento = z.object({
     .nullable(),
 });
 
+/** Número de identificación tal como llega (se normaliza al validar el formato del país). */
+export const esquemaCedula = z.string().trim().regex(/^[0-9A-Za-z.\- ]{4,24}$/);
+
+/** Id de un cliente existente (lo define el módulo de clientes). */
+const idCliente = z.string().min(1).max(100);
+
+/**
+ * Las apps anteriores a ADR-024 mandaban un solo `fiador_cliente_id`; lo que siga en su outbox se
+ * lee como `fiadores` de uno (o ninguno).
+ */
+function fiadoresDeEnvioAnterior(v: unknown): unknown {
+  if (typeof v !== 'object' || v === null || 'fiadores' in v || !('fiador_cliente_id' in v)) return v;
+  const { fiador_cliente_id: id, ...resto } = v as Record<string, unknown>;
+  return { ...resto, fiadores: id === null || id === undefined ? [] : [id] };
+}
+
 /** Lo que la app envía al crear (o corregir) una solicitud, en línea o por /sync/push. */
-export const esquemaEnvio = z.object({
+export const esquemaEnvio = z.preprocess(fiadoresDeEnvioAnterior, z.object({
   id: z.uuid({ version: 'v7' }),
   /** Tipo de identificación del solicitante (ADR-019): define las imágenes requeridas. */
   tipo_identificacion: tipoIdentificacion,
   // Solo clientes nuevos (ADR-018): no hay cliente_id; si la cédula ya es cliente se rechaza.
-  cedula: z.string().trim().regex(/^[0-9A-Za-z.\- ]{4,24}$/),
+  cedula: esquemaCedula,
   /** E.164 (p. ej. +50660000000), válido según los metadatos de libphonenumber. */
   telefono: z
     .string()
@@ -37,15 +53,17 @@ export const esquemaEnvio = z.object({
   /** Entero en la unidad mínima de la moneda, como texto (sin pérdida de precisión). */
   monto_solicitado: z.string().regex(/^[1-9]\d{0,17}$/),
   metodo: z.string().trim().min(1).max(40),
-  fiador_cliente_id: z.string().min(1).max(100).nullable(),
+  /** Clientes fiadores en orden (ADR-024). El máximo lo pone la config (max_fiadores). */
+  fiadores: z.array(idCliente).max(10),
   nota: z.string().max(500).nullable(),
+  /** Sin casilla (ADR-024): al enviar se acepta el texto mostrado; `version` es la de la config. */
   consentimiento: z.object({
     aceptado: z.literal(true),
     at: z.iso.datetime({ offset: true }),
     version: z.string().regex(/^[\w.\-]{1,40}$/),
   }),
   documentos: z.array(esquemaDocumento).min(1).max(20),
-});
+}));
 
 export type Envio = z.infer<typeof esquemaEnvio>;
 export type DocumentoEnvio = z.infer<typeof esquemaDocumento>;
