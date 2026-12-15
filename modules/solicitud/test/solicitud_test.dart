@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -83,12 +84,18 @@ const frenteFalso = LecturaDocumento(
 
 /// Devuelve [lecturas] en orden (y la última de ahí en adelante).
 class LectorFalso implements LectorDocumento {
-  LectorFalso({this.lecturas = const [reversoFalso, frenteFalso]});
+  LectorFalso({this.lecturas = const [reversoFalso, frenteFalso], this.pausa});
   final List<LecturaDocumento> lecturas;
+
+  /// Si está, la lectura se detiene en el paso de texto hasta completarla.
+  final Completer<void>? pausa;
   final leidas = <Uint8List>[];
   @override
-  Future<LecturaDocumento> leer(Uint8List jpeg) async {
+  Future<LecturaDocumento> leer(Uint8List jpeg, {void Function(PasoLectura paso)? alPaso}) async {
     leidas.add(jpeg);
+    alPaso?.call(PasoLectura.codigos);
+    alPaso?.call(PasoLectura.texto);
+    await pausa?.future;
     return lecturas[math.min(leidas.length, lecturas.length) - 1];
   }
 }
@@ -608,6 +615,7 @@ void main() {
     required FuenteFalsa fuente,
     required LectorFalso lector,
     Map<String, Object> config = configSolicitud,
+    bool esperar = true,
   }) async {
     tester.view.physicalSize = const Size(1200, 4200);
     tester.view.devicePixelRatio = 1;
@@ -655,6 +663,7 @@ void main() {
       expect(find.byKey(Key('vista.imagen.$i')), findsOneWidget);
     }
     await tester.tap(find.byKey(const Key('vista.usar')));
+    if (!esperar) return;
     await tester.runAsync(() async {
       bool listo() =>
           find.byType(CobroMiniaturaCarga).evaluate().length == fuente.porVez &&
@@ -784,5 +793,37 @@ void main() {
     await tester.tap(find.bySemanticsLabel(TextosSolicitud.quitarImagen('Reverso')));
     await tester.pumpAndSettle();
     expect(find.text(TextosSolicitud.noCoinciden), findsNothing);
+  });
+
+  testWidgets('análisis: marco animado con el paso real y borde del resultado al terminar', (tester) async {
+    final pausa = Completer<void>();
+    await abrir(
+      tester,
+      fuente: FuenteFalsa(porVez: 1),
+      lector: LectorFalso(lecturas: const [reversoFalso], pausa: pausa),
+      esperar: false,
+    );
+    await tester.runAsync(() async {
+      for (var i = 0; i < 50 && find.text(TextosSolicitud.leyendoTexto).evaluate().isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await tester.pump();
+      }
+    });
+    // Mientras se lee: el paso que de verdad está corriendo, sobre la miniatura que se analiza.
+    expect(find.text(TextosSolicitud.leyendoTexto), findsOneWidget);
+    final analisis = find.byKey(const Key('solicitud.analisis'));
+    expect(tester.widget<CobroAnalisisDocumento>(analisis).resultado, isNull);
+    expect(find.descendant(of: analisis, matching: find.byType(CobroMiniaturaCarga)), findsOneWidget);
+    pausa.complete();
+    await tester.runAsync(() async {
+      for (var i = 0; i < 100 && tester.widget<CobroZonaCarga>(find.byType(CobroZonaCarga)).alAgregar == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await tester.pump();
+      }
+    });
+    await tester.pumpAndSettle();
+    expect(find.text(TextosSolicitud.leyendoTexto), findsNothing);
+    expect(tester.widget<CobroAnalisisDocumento>(analisis).resultado, isNot(CobroEstadoProceso.procesando));
+    expect(tester.widget<CobroAnalisisDocumento>(analisis).resultado, isNotNull);
   });
 }

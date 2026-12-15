@@ -51,9 +51,10 @@ class _FuenteArchivos implements FuenteCaptura {
 final _raiz = GlobalKey();
 final _plataforma = Platform.isAndroid ? 'android' : 'windows';
 
-Future<void> _captura(WidgetTester tester, String nombre) async {
+/// [asentar] en false para capturar una animación en curso (no termina nunca de asentarse).
+Future<void> _captura(WidgetTester tester, String nombre, {bool asentar = true}) async {
   if (_capturas.isEmpty) return;
-  await tester.pumpAndSettle();
+  if (asentar) await tester.pumpAndSettle();
   final boundary = _raiz.currentContext!.findRenderObject()! as RenderRepaintBoundary;
   await tester.runAsync(() async {
     final imagen = await boundary.toImage();
@@ -137,11 +138,19 @@ void main() {
     expect(find.byKey(const Key('vista.imagen.1')), findsOneWidget);
     await _captura(tester, '${_plataforma}_vista_previa');
     await tester.tap(find.byKey(const Key('vista.usar')));
+    // Análisis en curso: marco animado sobre la miniatura y el paso real.
+    final analisis = find.byKey(const Key('solicitud.analisis'));
+    await _esperar(tester, analisis);
+    if (tester.widget<CobroAnalisisDocumento>(analisis).resultado == null) {
+      await tester.pump(const Duration(milliseconds: 600)); // la línea a media imagen
+      await _captura(tester, '${_plataforma}_analisis', asentar: false);
+    }
     // Lectura, compresión y guardado de las dos (el "+" desaparece con el documento completo).
     bool listo() =>
         find.byType(CobroMiniaturaCarga).evaluate().length == 2 &&
         find.byTooltip(TextosSolicitud.agregarDocumento).evaluate().isEmpty &&
-        find.text(TextosSolicitud.leyendo).evaluate().isEmpty;
+        analisis.evaluate().isNotEmpty &&
+        tester.widget<CobroAnalisisDocumento>(analisis).resultado != null;
     for (var j = 0; j < 240 && !listo(); j++) {
       await tester.pump(const Duration(milliseconds: 500));
     }

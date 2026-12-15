@@ -73,8 +73,12 @@ Future<List<XFile>> _elegir(int maximo, {bool metadatos = true}) async {
 /// Lee códigos y texto. Android: ML Kit en el equipo (sin conexión). Windows: servicio OCR del
 /// servidor (Tesseract + zxing) a través de la API.
 abstract class LectorDocumento {
-  Future<LecturaDocumento> leer(Uint8List jpeg);
+  /// [alPaso] avisa cada paso real cuando empieza (para mostrarlo mientras se analiza).
+  Future<LecturaDocumento> leer(Uint8List jpeg, {void Function(PasoLectura paso)? alPaso});
 }
+
+/// Pasos reales de una lectura. En el servidor códigos y texto van en una sola llamada.
+enum PasoLectura { codigos, texto, codigosYTexto, rostro }
 
 /// Carpeta privada de la app para temporales (se borran enseguida).
 Future<Directory> _temporalPrivado() async {
@@ -162,7 +166,7 @@ final fuenteCapturaProvider = Provider<FuenteCaptura>((ref) => fuenteCapturaPlat
 
 class LectorMlKit implements LectorDocumento {
   @override
-  Future<LecturaDocumento> leer(Uint8List jpeg) async {
+  Future<LecturaDocumento> leer(Uint8List jpeg, {void Function(PasoLectura paso)? alPaso}) async {
     final dir = await _temporalPrivado();
     final ruta = p.join(dir.path, '${const Uuid().v4()}.jpg');
     await File(ruta).writeAsBytes(jpeg, flush: true);
@@ -172,8 +176,11 @@ class LectorMlKit implements LectorDocumento {
     final rostros = FaceDetector(options: FaceDetectorOptions(minFaceSize: 0.05));
     try {
       final imagen = InputImage.fromFilePath(ruta);
+      alPaso?.call(PasoLectura.codigos);
       final barras = await codigos.processImage(imagen);
+      alPaso?.call(PasoLectura.texto);
       final reconocido = await texto.processImage(imagen);
+      alPaso?.call(PasoLectura.rostro);
       final caras = await rostros.processImage(imagen);
       final cara = caras.isEmpty
           ? null
@@ -229,8 +236,10 @@ class LectorServidor implements LectorDocumento {
   final ClienteApi api;
 
   @override
-  Future<LecturaDocumento> leer(Uint8List jpeg) async =>
-      lecturaDesdeJson(await api.enviarArchivo('POST', '/m/solicitud/ocr', jpeg, nombre: 'documento.jpg', mime: 'image/jpeg'));
+  Future<LecturaDocumento> leer(Uint8List jpeg, {void Function(PasoLectura paso)? alPaso}) async {
+    alPaso?.call(PasoLectura.codigosYTexto);
+    return lecturaDesdeJson(await api.enviarArchivo('POST', '/m/solicitud/ocr', jpeg, nombre: 'documento.jpg', mime: 'image/jpeg'));
+  }
 }
 
 LectorDocumento lectorPlataforma(ClienteApi api) =>

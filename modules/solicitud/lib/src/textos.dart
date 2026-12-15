@@ -49,6 +49,14 @@ abstract final class TextosSolicitud {
   static const errorPreparar = 'No se pudo preparar la foto. Revisa la conexión e intenta de nuevo.';
   static const quitar = 'Quitar';
   static const leyendo = 'Leyendo…';
+  // Pasos reales del análisis (P6): se muestran mientras ocurren, sin tiempos inventados.
+  static const detectandoDocumento = 'Detectando documento…';
+  static const leyendoCodigo = 'Leyendo código de barras…';
+  static const leyendoTexto = 'Leyendo el texto…';
+  static const leyendoCodigoYTexto = 'Leyendo código de barras y texto…';
+  static const buscandoRostro = 'Buscando el rostro…';
+  static const extrayendoDatos = 'Extrayendo datos…';
+  static const verificandoCoincidencias = 'Verificando coincidencias…';
   static const lecturaCorrecta = 'Lectura correcta';
   static const lecturaDudosa = 'Lectura dudosa';
   static const lecturaFallida = 'No se pudo leer';

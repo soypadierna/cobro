@@ -38,7 +38,7 @@ Future<Map<String, dynamic>> _ocr(String ruta, Uint8List imagen) async {
 
 class _LectorDocker implements LectorDocumento {
   @override
-  Future<LecturaDocumento> leer(Uint8List jpeg) async => lecturaDesdeJson(await _ocr('/procesar', jpeg));
+  Future<LecturaDocumento> leer(Uint8List jpeg, {void Function(PasoLectura paso)? alPaso}) async => lecturaDesdeJson(await _ocr('/procesar', jpeg));
 }
 
 class _PreparadorDocker implements PreparadorDocumento {

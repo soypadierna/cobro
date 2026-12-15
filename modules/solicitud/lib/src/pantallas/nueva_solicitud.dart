@@ -90,6 +90,13 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
   List<DocumentoLocal> _docs = [];
   bool _procesando = false;
   CobroEstadoProceso? _lectura;
+
+  /// Paso real del análisis en curso (P6); null cuando no se analiza nada.
+  String? _paso;
+
+  /// Imagen que se analiza (o la última analizada, con el color de su resultado).
+  String? _analisisId;
+  CobroEstadoProceso? _analisisResultado;
   String? _mensajeCaptura;
 
   /// Lado reconocido por la lectura de cada imagen (id → lado).
@@ -339,7 +346,10 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
           return;
         }
         // 1. Preparar: recorte, perspectiva y orientación por contenido. La original no se guarda.
-        setState(() => _procesando = true);
+        setState(() {
+          _procesando = true;
+          _paso = TextosSolicitud.detectandoDocumento;
+        });
         final preparadas = <DocumentoPreparado?>[];
         try {
           for (final c in capturas) {
@@ -350,7 +360,12 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
             }
           }
         } finally {
-          if (mounted) setState(() => _procesando = false);
+          if (mounted) {
+            setState(() {
+              _procesando = false;
+              _paso = null;
+            });
+          }
         }
         if (!mounted) return;
         // 2. Previsualizar: si en alguna no se detectó el documento, no se puede usar.
@@ -428,8 +443,19 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     setState(() {
       _docs = [..._docs, provisional];
       _lectura = CobroEstadoProceso.procesando;
+      _analisisId = id;
+      _analisisResultado = null;
     });
     final leido = await _leer(provisional, preparada.jpeg, cfg);
+    if (mounted) {
+      // El borde de la miniatura pasa al color del resultado de esta imagen.
+      setState(() {
+        _paso = null;
+        _analisisResultado = leido == null || (_problema?.docs.contains(id) ?? false)
+            ? CobroEstadoProceso.fallido
+            : (_lectura == CobroEstadoProceso.correcto ? CobroEstadoProceso.correcto : CobroEstadoProceso.dudoso);
+      });
+    }
     final imagen = await procesarImagen(preparada.jpeg);
     final lado = leido?.lado;
     final tipoLeido = lado == null ? tipo : 'cedula_${lado.name}';
@@ -476,7 +502,20 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
   ) async {
     final LecturaDocumento lectura;
     try {
-      lectura = await _lector.leer(analisis);
+      lectura = await _lector.leer(
+        analisis,
+        alPaso: (paso) {
+          if (!mounted) return;
+          setState(
+            () => _paso = switch (paso) {
+              PasoLectura.codigos => TextosSolicitud.leyendoCodigo,
+              PasoLectura.texto => TextosSolicitud.leyendoTexto,
+              PasoLectura.codigosYTexto => TextosSolicitud.leyendoCodigoYTexto,
+              PasoLectura.rostro => TextosSolicitud.buscandoRostro,
+            },
+          );
+        },
+      );
     } on Exception {
       setState(() {
         _lectura = CobroEstadoProceso.fallido;
@@ -485,6 +524,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
       return null;
     }
     if (lectura.rostro != null) unawaited(_ponerAvatar(doc, analisis, lectura.rostro!));
+    await _mostrarPaso(TextosSolicitud.extrayendoDatos);
     final resultado = extractorPara(cfg.paisDocumento).extraer(lectura);
     final valores = resultado.campos;
     final controladores = {
@@ -493,6 +533,11 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
       CampoDocumento.apellidos: _apellidos,
     };
     var cedulaCambio = false;
+    // Con otra imagen ya leída se compara que sean del mismo documento (P8).
+    if (_identidadLeida.keys.any((k) => k != doc.id && _docs.any((d) => d.id == k))) {
+      await _mostrarPaso(TextosSolicitud.verificandoCoincidencias);
+    }
+    if (!mounted) return null;
     setState(() {
       final id = resultado.identificacion;
       if (id != null && cfg.identificaciones.containsKey(id)) {
@@ -571,6 +616,14 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     return (confianza: lectura.confianza, lado: ladoPorContenido(lectura, resultado));
   }
 
+  /// Muestra el paso y deja que se pinte antes de seguir (los pasos de extracción y verificación
+  /// son rápidos; sin esto no se verían nunca). No agrega esperas inventadas.
+  Future<void> _mostrarPaso(String paso) async {
+    if (!mounted) return;
+    setState(() => _paso = paso);
+    await WidgetsBinding.instance.endOfFrame;
+  }
+
   /// Muestra la imagen completa (en este módulo solo hay imágenes del documento de identidad).
   Future<void> _verImagen(DocumentoLocal d) async {
     final bytes = d.contenido ?? d.miniatura;
@@ -585,6 +638,10 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
       _ladosLeidos.remove(d.id);
       _identidadLeida.remove(d.id);
       if (_problema?.docs.contains(d.id) ?? false) _problema = null;
+      if (_analisisId == d.id) {
+        _analisisId = null;
+        _analisisResultado = null;
+      }
       if (_avatarDe == d.id) {
         _avatar = null;
         _avatarDe = null;
@@ -786,7 +843,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
         if (_dudosos.contains(c)) TextosSolicitud.camposRevisar[c.name] ?? c.name,
     ];
     final (titulo, motivo) = switch (estado) {
-      CobroEstadoProceso.procesando => (TextosSolicitud.leyendo, null),
+      CobroEstadoProceso.procesando => (_paso ?? TextosSolicitud.leyendo, null),
       CobroEstadoProceso.correcto => (TextosSolicitud.lecturaCorrecta, null),
       CobroEstadoProceso.dudoso => (
         TextosSolicitud.lecturaDudosa,
@@ -796,6 +853,28 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     };
     final subtitulo = [?motivo, if (estado != CobroEstadoProceso.procesando) ?falta].join('\n');
     return CobroEstadoLectura(estado: estado, titulo: titulo, subtitulo: subtitulo.isEmpty ? null : subtitulo);
+  }
+
+  /// Miniatura de una imagen; la que se analiza lleva el marco animado (P6).
+  Widget _miniatura(CobroTokens t, DocumentoLocal d) {
+    final miniatura = CobroMiniaturaCarga(
+      key: Key('solicitud.doc.${d.id}'),
+      imagen: d.miniatura == null
+          ? Icon(Icons.description_outlined, color: t.colores.textoSecundario)
+          : Image.memory(d.miniatura!, gaplessPlayback: true),
+      etiqueta: TextosSolicitud.tipoCorto(d.tipo),
+      etiquetaQuitar: TextosSolicitud.quitarImagen(TextosSolicitud.tipoCorto(d.tipo)),
+      alTocar: d.contenido == null && d.miniatura == null ? null : () => _verImagen(d),
+      alQuitar: _procesando ? null : () => _quitar(d),
+      marcada: _problema?.docs.contains(d.id) ?? false,
+    );
+    if (d.id != _analisisId) return miniatura;
+    return CobroAnalisisDocumento(
+      key: const Key('solicitud.analisis'),
+      resultado: _analisisResultado,
+      paso: _analisisResultado == null ? _paso : null,
+      hijo: miniatura,
+    );
   }
 
   @override
@@ -865,21 +944,11 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
           mostrarAgregar: faltan.isNotEmpty || cfg.documentosOpcionales.isNotEmpty,
           tituloCargado: TextosSolicitud.identificacion(tipoId),
           elementos: [
-            for (final d in _docs)
-              CobroMiniaturaCarga(
-                key: Key('solicitud.doc.${d.id}'),
-                imagen: d.miniatura == null
-                    ? Icon(Icons.description_outlined, color: t.colores.textoSecundario)
-                    : Image.memory(d.miniatura!, gaplessPlayback: true),
-                etiqueta: TextosSolicitud.tipoCorto(d.tipo),
-                etiquetaQuitar: TextosSolicitud.quitarImagen(TextosSolicitud.tipoCorto(d.tipo)),
-                alTocar: d.contenido == null && d.miniatura == null ? null : () => _verImagen(d),
-                alQuitar: _procesando ? null : () => _quitar(d),
-                marcada: _problema?.docs.contains(d.id) ?? false,
-              ),
+            for (final d in _docs) _miniatura(t, d),
           ],
           estado: _estadoLectura(cfg),
         ),
+
         if (verDatos) ...[
           gap,
           CobroTarjetaPersona(
