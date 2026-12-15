@@ -139,6 +139,7 @@ class ModuloClientesFalso implements AppModule {
 
 const configSolicitud = {
   'metodos': ['Efectivo', 'Transferencia'],
+  'metodo_por_defecto': 'Efectivo',
   'identificaciones': {
     'cedula': ['cedula_frente', 'cedula_reverso'],
   },
@@ -301,6 +302,12 @@ void main() {
       expect(cfg.identificaciones.keys, ['cedula', 'dimex']);
       expect(cfg.requeridos(null), ['cedula_frente', 'cedula_reverso']);
       expect(cfg.requeridos('dimex'), ['cedula_frente']);
+    });
+
+    test('config: método por defecto solo si está en la lista', () {
+      expect(ConfigSolicitud.desdeJson(configSolicitud)!.metodoPorDefecto, 'Efectivo');
+      expect(ConfigSolicitud.desdeJson({...configSolicitud, 'metodo_por_defecto': 'Cheque'})!.metodoPorDefecto, isNull);
+      expect(ConfigSolicitud.desdeJson({...configSolicitud}..remove('metodo_por_defecto'))!.metodoPorDefecto, isNull);
     });
 
     test('formato del número por país y tipo (el mismo del servidor)', () {
@@ -559,6 +566,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('300.000'), findsOneWidget);
     expect(campo('solicitud.telefono').controller!.text, '300 1234567');
+    // Método por defecto de la config (P9): ya viene elegido.
+    expect(find.descendant(of: find.byKey(const Key('solicitud.metodo')), matching: find.text('Efectivo')), findsOneWidget);
     await tester.tap(find.byKey(const Key('solicitud.metodo')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Efectivo').last);

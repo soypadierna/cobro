@@ -16,9 +16,13 @@ class ConfigSolicitud {
     required this.montoMaximo,
     required this.paisDocumento,
     this.paisTelefono = 'CO',
+    this.metodoPorDefecto,
   });
 
   final List<String> metodos;
+
+  /// Método preseleccionado (modulos.solicitud.config.metodo_por_defecto); siempre uno de [metodos].
+  final String? metodoPorDefecto;
 
   /// Tipo de identificación -> imágenes requeridas (p. ej. dimex: solo el frente). ADR-019.
   /// En orden canónico ([ordenIdentificaciones]): el primero es el tipo por defecto.
@@ -69,6 +73,8 @@ class ConfigSolicitud {
       montoMaximo: BigInt.from(max),
       paisDocumento: (j['pais_documento'] as String?) ?? 'CO',
       paisTelefono: (j['pais_telefono'] as String?) ?? (j['pais_documento'] as String?) ?? 'CO',
+      // Uno que no esté en la lista no se usa (el backend ya lo rechaza al aplicar la config).
+      metodoPorDefecto: metodos.contains(j['metodo_por_defecto']) ? j['metodo_por_defecto'] as String : null,
     );
   }
 }

@@ -222,6 +222,8 @@ void main() {
     await tester.enterText(find.byKey(const Key('solicitud.monto')), '250000');
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.byKey(const Key('solicitud.metodo')), 150, scrollable: scroll);
+    // metodo_por_defecto del cliente: viene elegido; se cambia para probar el selector.
+    expect(find.descendant(of: find.byKey(const Key('solicitud.metodo')), matching: find.text('Efectivo')), findsOneWidget);
     await tester.tap(find.byKey(const Key('solicitud.metodo')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Transferencia').last);

@@ -17,6 +17,8 @@ const IDENTIFICACIONES_PAIS: Record<'CO' | 'CR', readonly TipoIdentificacion[]> 
 export const esquemaConfig = z
   .object({
     metodos: z.array(z.string().trim().min(1).max(40)).min(1),
+    /** Método preseleccionado en la solicitud; debe ser uno de `metodos`. Sin él, se elige a mano. */
+    metodo_por_defecto: z.string().trim().min(1).max(40).optional(),
     /** Tipo de identificación -> imágenes requeridas (p. ej. dimex: solo el frente). */
     identificaciones: z.partialRecord(tipoIdentificacion, z.array(tipoDocumento).min(1)),
     /** Otros documentos que se pueden adjuntar (opcionales). */
@@ -30,6 +32,10 @@ export const esquemaConfig = z
     pais_telefono: z.enum(['CO', 'CR']),
   })
   .strict()
+  .refine((c) => c.metodo_por_defecto === undefined || c.metodos.includes(c.metodo_por_defecto), {
+    message: 'debe ser uno de metodos',
+    path: ['metodo_por_defecto'],
+  })
   .refine((c) => c.monto_minimo <= c.monto_maximo, { message: 'no puede superar monto_maximo', path: ['monto_minimo'] })
   .refine((c) => Object.keys(c.identificaciones).length > 0, {
     message: 'debe admitir al menos un tipo de identificación',

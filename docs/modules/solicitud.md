@@ -24,6 +24,7 @@ modulos:
   solicitud:
     config:
       metodos: [Efectivo, Transferencia]                 # método de desembolso
+      metodo_por_defecto: Efectivo                       # preseleccionado; uno de metodos (opcional)
       identificaciones:                                  # tipo de identificación -> imágenes requeridas (ADR-019)
         cedula: [cedula_frente, cedula_reverso]
         dimex: [cedula_frente]                           # solo CR: el DIMEX pide solo el frente
@@ -123,7 +124,7 @@ Paso 1, en detalle:
 
 Paso 2, en detalle:
   - **Teléfono** obligatorio: bandera + prefijo (CO/CR, por defecto `pais_telefono`), formato mientras se escribe.
-  - Monto con el símbolo de la moneda; el rango solo aparece como error si queda fuera. Filas Método, Fiador (hoja; bloqueado con el motivo si no es apto) y Nota (≤ 500, hoja).
+  - Monto con el símbolo de la moneda; el rango solo aparece como error si queda fuera. Filas Método (viene elegido `metodo_por_defecto`, si la config lo trae), Fiador (hoja; bloqueado con el motivo si no es apto) y Nota (≤ 500, hoja).
   - Todos los campos usan el mismo estilo (`CobroCajaCampo`: etiqueta pequeña arriba, valor debajo, error dentro).
   - Consentimiento obligatorio. "Enviar a revisión" se habilita solo cuando todo es válido.
 - `/solicitudes/:id`: detalle con estado, motivo y montos. Si está devuelta: "Corregir y reenviar".

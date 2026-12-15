@@ -23,6 +23,7 @@ import { appPrueba, auth, cfg, cfgM, crearTenantPrueba, login, PASSWORD, poolTen
 
 const CONFIG = {
   metodos: ['Efectivo', 'Transferencia'],
+  metodo_por_defecto: 'Efectivo',
   identificaciones: { cedula: ['cedula_frente', 'cedula_reverso'] },
   documentos_opcionales: ['comprobante_ingresos', 'recibo_servicio', 'foto_negocio', 'otro'],
   monto_minimo: 50_000,
@@ -347,6 +348,10 @@ describe('módulo solicitud', () => {
     expect(() => validarConfig({ ...CONFIG, identificaciones: {} })).toThrow(/identificaciones/);
     expect(() => validarConfig({ ...CONFIG, documentos_opcionales: ['cedula_reverso'] })).toThrow(/documentos_opcionales/);
     expect(() => validarConfig(CONFIG_CR)).not.toThrow();
+    // El método por defecto tiene que ser uno de la lista; sin él también es válida.
+    expect(() => validarConfig({ ...CONFIG, metodo_por_defecto: 'Cheque' })).toThrow(/metodo_por_defecto/);
+    const { metodo_por_defecto: _, ...sinDefecto } = CONFIG;
+    expect(() => validarConfig(sinDefecto)).not.toThrow();
   });
 
   it('solo cliente nuevo: una cédula que ya es cliente se rechaza', async () => {

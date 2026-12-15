@@ -222,6 +222,8 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
       }
       _desplegado = _reenvio;
     }
+    // Método por defecto de la config (P9), si el borrador no trae uno.
+    _metodo ??= _cfg?.metodoPorDefecto;
     if (mounted) setState(() => _cargado = true);
     if (_cedula.text.isNotEmpty) _verificarCliente();
     unawaited(_rostroDeBorrador());
