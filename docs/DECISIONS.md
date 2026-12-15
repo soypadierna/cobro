@@ -356,6 +356,7 @@ Formato: contexto, decisión y consecuencias. Una ADR aceptada no se edita: se r
 - Orden fijo: preparar → previsualizar → analizar → comprimir → guardar. La foto preparada reemplaza a la original, que no se guarda en ningún lado.
 - Detección: sobre una copia de 800 px, contornos casi rectangulares (rectangularidad ≥ 0.85, proporción 1.35–1.85, que no toquen dos bordes de la foto) en 11 mapas: Canny en tres umbrales y Otsu de gris, saturación, L y b (normal e invertido). Gana el de mejor puntaje (rectangularidad, cercanía a la proporción ID-1 85,6/54 y área).
 - Sin contorno: si toda la foto ya tiene la proporción ID-1 (±0.035), es el escáner del sistema y se usa completa; si no, plan B por contenido: bordes sin trazos finos y largos (rayas del papel) ni lo que toca el marco, cerrados en bloques; el bloque mayor más los vecinos, con 6 % de margen y llevado a la proporción ID-1.
+- Esquinas: entre las aproximaciones de 4 lados del casco y su rectángulo mínimo gana la de mayor IoU con el casco. Una esquina redondeada o en sombra hacía que `approxPolyDP` dejara fuera un trozo de la tarjeta (en un reverso cortaba la MRZ), y el rectángulo mínimo deforma una tarjeta en perspectiva.
 - Recorte con `warpPerspective` (lado largo horizontal, ≤ 2000 px). Orientación 0°/180° por contenido: gana la que lee más texto con confianza (Tesseract `psm 11` en el servidor; ML Kit en el equipo, descartando palabras con ángulo > 90°). Sin texto legible (puntaje < 3): "No encontramos el documento" y no se puede usar.
 - Android/iOS: OpenCV por FFI (`dartcv4`, solo `imgproc` e `imgcodecs`). Windows: servicio `ocr` (`POST /preparar`, OpenCV de Python). Mismos umbrales en los dos; las pruebas de `tool/precision` comparan ambos con el set.
 - El análisis corre sobre la foto preparada a resolución completa; se retiró la "versión de lectura" de 2400 px.
@@ -393,3 +394,26 @@ Formato: contexto, decisión y consecuencias. Una ADR aceptada no se edita: se r
 - Un campo nuevo con `defecto` aplica a los clientes existentes sin migración. Uno obligatorio sin defecto exige `--forzar-config` con el yaml completo; mientras tanto se entrega la config tal cual.
 - Cambiar la config ya no requiere desplegar ni correr comandos; cambiar su forma sí (es código del módulo).
 - `backend/core/test/config_modulos.test.ts` cubre la declaración, los permisos, las versiones, la validación sin valores, la auditoría y `--forzar-config`.
+
+---
+
+## ADR-023 — Motor de OCR del servidor: Tesseract (comparado con PaddleOCR)
+
+**Contexto.** P7 (Ajustes 2) pidió comparar PaddleOCR con Tesseract en el servicio `ocr` con el mismo set de documentos reales (ADR-021) y quedarse con el mejor.
+
+**Prueba.** Contenedor aparte, fuera del repo, igual al servicio `ocr` salvo la función `ocr()`. Usó PaddleOCR 3.8 (PP-OCRv6, `lang=es`, CPU, sin oneDNN, que fallaba con Paddle 3.3) y la misma preparación, pasadas, extractor y validaciones. Se midió con `tool/precision/medir_precision_test.dart` (`COBRO_CONTENEDOR_OCR`). Set: 5 imágenes de 3 documentos (cédula CR ×2, DIMEX).
+
+| | Tesseract, 4 pasadas | PaddleOCR, 4 pasadas | PaddleOCR, 1 pasada |
+|---|---|---|---|
+| Acierto por documento (5 campos) | 100 % | 100 % | 67–100 % (nombres DIMEX vacío) |
+| Falso seguro | 0 % | 0 % | 0 % |
+| Campos por imagen sin revisar | 40–100 % | 100 % | 40–100 % |
+| Tiempo por imagen | ~2 s | ~90 s | ~15 s |
+| Memoria del servicio | ~85 MB | ~950 MB | ~950 MB |
+| Imagen Docker | ~0,7 GB | ~2,5 GB (+ modelos descargados al arrancar) | ídem |
+
+**Decisión.** Se queda Tesseract. Con el mismo acierto, PaddleOCR pide revisar menos campos, pero tarda unas 45 veces más en CPU (el usuario espera la lectura frente a la miniatura), usa unas 10 veces más memoria y baja modelos al arrancar. Con una sola pasada, para acercar el tiempo, acierta menos que Tesseract con cuatro.
+
+**Consecuencias.**
+- Se puede revisar si el servidor tiene GPU o si el set crece y Tesseract cae: el contenedor de prueba se rehace con el Dockerfile y `servidor_paddle.py` descritos aquí (reemplaza `servidor.ocr`).
+- Con 5 imágenes, la medición dice poco de la generalidad: los ajustes de P7 pueden estar adaptados a este set. Cada imagen real nueva que se agregue al set mejora la estimación.

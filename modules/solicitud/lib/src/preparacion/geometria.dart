@@ -93,15 +93,22 @@ List<_P>? _porContorno(cv.Mat red) {
       final puntaje = 2 * rectangularidad - 3 * (razon - razonId1).abs() + area / areaImg;
       if (mejor != null && puntaje <= mejor.$1) continue;
       final perimetro = cv.arcLength(casco, true);
-      List<_P>? cuad;
-      for (final eps in [0.015, 0.02, 0.03, 0.04, 0.06]) {
-        final aprox = cv.approxPolyDP(casco, eps * perimetro, true);
-        if (aprox.length == 4) {
-          cuad = [for (final q in aprox) (x: q.x.toDouble(), y: q.y.toDouble())];
-          break;
-        }
+      final areaCasco = cv.contourArea(casco);
+      // Candidatos: las aproximaciones de 4 lados y el rectángulo mínimo. Gana el que mejor calza con
+      // el casco (IoU): una esquina mal puesta deja fuera un trozo de la tarjeta, y el rectángulo
+      // mínimo de una tarjeta en perspectiva agrega fondo y la deforma.
+      final candidatos = <cv.VecPoint>[
+        for (final eps in [0.015, 0.02, 0.03, 0.04, 0.06])
+          if (cv.approxPolyDP(casco, eps * perimetro, true) case final a when a.length == 4) a,
+        cv.VecPoint.fromList([for (final q in cv.boxPoints(rect)) cv.Point(q.x.round(), q.y.round())]),
+      ];
+      (double, cv.VecPoint)? elegido;
+      for (final q in candidatos) {
+        final (interseccion, _) = cv.intersectConvexConvex(q, casco);
+        final iou = interseccion / (cv.contourArea(q) + areaCasco - interseccion);
+        if (elegido == null || iou > elegido.$1) elegido = (iou, q);
       }
-      mejor = (puntaje, _ordenar(cuad ?? _puntos2f(cv.boxPoints(rect))));
+      mejor = (puntaje, _ordenar([for (final q in elegido!.$2) (x: q.x.toDouble(), y: q.y.toDouble())]));
     }
   }
   return mejor?.$2;

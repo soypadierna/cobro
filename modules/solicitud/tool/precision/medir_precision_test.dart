@@ -18,7 +18,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:solicitud/precision.dart';
 import 'package:solicitud/solicitud.dart';
 
-const _contenedorOcr = 'cobro-ocr-1';
+/// Contenedor del servicio `ocr` (otro, p. ej., para comparar motores de OCR con el mismo set).
+final _contenedorOcr = Platform.environment['COBRO_CONTENEDOR_OCR'] ?? 'cobro-ocr-1';
 
 /// Lector que llama al servicio `ocr` local por `docker exec` (la imagen entra por stdin: no
 /// queda copia en el contenedor).

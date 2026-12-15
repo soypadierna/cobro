@@ -78,13 +78,20 @@ def _por_contorno(red):
             if mejor is not None and puntaje <= mejor[0]:
                 continue
             perimetro = cv2.arcLength(casco, True)
-            cuad = None
-            for eps in (0.015, 0.02, 0.03, 0.04, 0.06):
-                aprox = cv2.approxPolyDP(casco, eps * perimetro, True)
-                if len(aprox) == 4:
-                    cuad = aprox
-                    break
-            mejor = (puntaje, _ordenar(cuad if cuad is not None else cv2.boxPoints(rect)))
+            area_casco = cv2.contourArea(casco)
+            # Candidatos: las aproximaciones de 4 lados y el rectángulo mínimo. Gana el que mejor calza
+            # con el casco (IoU): una esquina mal puesta deja fuera un trozo de la tarjeta, y el
+            # rectángulo mínimo de una tarjeta en perspectiva agrega fondo y la deforma.
+            candidatos = [a for a in (cv2.approxPolyDP(casco, e * perimetro, True)
+                                      for e in (0.015, 0.02, 0.03, 0.04, 0.06)) if len(a) == 4]
+            candidatos.append(numpy.round(cv2.boxPoints(rect)).astype(numpy.int32).reshape(-1, 1, 2))
+            elegido = None
+            for q in candidatos:
+                interseccion, _ = cv2.intersectConvexConvex(q.astype(numpy.float32), casco.astype(numpy.float32))
+                iou = interseccion / (cv2.contourArea(q) + area_casco - interseccion)
+                if elegido is None or iou > elegido[0]:
+                    elegido = (iou, q)
+            mejor = (puntaje, _ordenar(elegido[1]))
     return None if mejor is None else mejor[1]
 
 

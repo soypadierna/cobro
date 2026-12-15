@@ -291,6 +291,96 @@ void main() {
       expect(r.campos[CampoDocumento.cedula]!.confianza, greaterThanOrEqualTo(umbralConfianza));
     });
 
+    test('código primero: el QR del TSE da el número del reverso; otro QR no cuenta', () {
+      const qr = CodigoLeido('QRCode', 'https://www.consulta.tse.go.cr/x?cedula=102340567&sol=000000000000&sign=x');
+      final r = ExtractorCostaRica().extraer(
+        const LecturaDocumento(lineas: [LineaOcr('1 9999 0000', 0.9)], codigos: [qr]),
+      );
+      expect(r.campos[CampoDocumento.cedula]!.valor, '102340567');
+      expect(r.campos[CampoDocumento.cedula]!.fuente, FuenteExtraccion.codigo);
+      expect(r.campos[CampoDocumento.cedula]!.confianza, greaterThanOrEqualTo(umbralConfianza));
+      const ajeno = CodigoLeido('QRCode', 'https://tse.go.cr.otro.com/x?cedula=102340567');
+      expect(ExtractorCostaRica.cedulaDeQr(const [ajeno]), isNull);
+      expect(
+        ExtractorCostaRica.cedulaDeQr(const [CodigoLeido('QRCode', 'http://www.consulta.tse.go.cr/?cedula=102340567')]),
+        isNull,
+      );
+    });
+
+    test('nombre pegado a la etiqueta: la I leída como ¡, | o l', () {
+      for (final t in ['Nombre ¡SABEL MARIA', 'Nombre:|SABEL MARIA', 'Nombre:lSABEL MARIA']) {
+        final r = ExtractorCostaRica().extraer(LecturaDocumento(lineas: [LineaOcr(t, 0.9)]));
+        expect(r.campos[CampoDocumento.nombres]?.valor, 'ISABEL MARIA', reason: t);
+      }
+      expect(limpiarNombre('¡A MARIA'), 'MARIA');
+    });
+
+    test('validaciones cruzadas: lo que no pasa queda dudoso', () {
+      const bueno = ValorExtraido('x', 0.95, FuenteExtraccion.mrz);
+      ValorExtraido v(String x) => ValorExtraido(x, bueno.confianza, bueno.fuente);
+      final r = validarCampos(
+        {
+          CampoDocumento.cedula: v('023450678'),
+          CampoDocumento.nombres: v('ANA 2MARIA'),
+          CampoDocumento.apellidos: v('SOLANO PEÑA'),
+          CampoDocumento.fechaNacimiento: v('2015-02-30'),
+        },
+        pais: 'CR',
+        tipo: 'cedula',
+        hoy: DateTime(2026),
+      );
+      expect(r[CampoDocumento.cedula]!.confianza, lessThan(umbralConfianza));
+      expect(r[CampoDocumento.nombres]!.confianza, lessThan(umbralConfianza));
+      expect(r[CampoDocumento.apellidos]!.confianza, 0.95);
+      expect(r[CampoDocumento.fechaNacimiento]!.confianza, lessThan(umbralConfianza));
+      final menor = validarCampos({CampoDocumento.fechaNacimiento: v('2015-02-10')}, pais: 'CR', tipo: 'cedula', hoy: DateTime(2026));
+      expect(menor[CampoDocumento.fechaNacimiento]!.confianza, lessThan(umbralConfianza));
+      final enie = validarCampos(
+        {CampoDocumento.apellidos: v('SOLANO PENA'), CampoDocumento.nombres: v('ANA')},
+        pais: 'CR',
+        tipo: 'cedula',
+      );
+      expect(enie[CampoDocumento.apellidos]!.confianza, lessThan(umbralConfianza));
+      expect(enie[CampoDocumento.nombres]!.confianza, 0.95);
+      final dimex = validarCampos({CampoDocumento.cedula: v('155812345678')}, pais: 'CR', tipo: 'dimex');
+      expect(dimex[CampoDocumento.cedula]!.confianza, 0.95);
+    });
+
+    test('DIMEX: fecha sin etiqueta solo si es la única de 18 a 100 años, y se pide revisar', () {
+      const lineas = [
+        LineaOcr('DIRECCION GENERAL DE MIGRACION Y EXTRANJERIA', 0.9),
+        LineaOcr('NICARAGUENSE 02 07 1990', 0.9),
+        LineaOcr('Documento No. 155812345678 10 01 2025', 0.9),
+        LineaOcr('Expediente No. 1 - 2345 vence 10012027', 0.9),
+      ];
+      final f = ExtractorCostaRica()
+          .extraer(const LecturaDocumento(lineas: lineas))
+          .campos[CampoDocumento.fechaNacimiento]!;
+      expect(f.valor, '1990-07-02');
+      expect(f.confianza, lessThan(umbralConfianza));
+      const dos = [...lineas, LineaOcr('OTRA 03 04 1980', 0.9)];
+      expect(
+        ExtractorCostaRica().extraer(const LecturaDocumento(lineas: dos)).campos[CampoDocumento.fechaNacimiento],
+        isNull,
+      );
+    });
+
+    test('pasadas: si una lee "Nombre:" con Ñ y otra solo la MRZ, queda la Ñ', () {
+      const mrz = [
+        LineaOcr('IDCRI1234506780<<<<<<<<<<<<<<<', 0.95),
+        LineaOcr('8803148M3212312CRI<<<<<<<<<<<2', 0.95),
+        LineaOcr('SOLANO<PENA<<LUIS<FERNANDO<<<<', 0.95),
+      ];
+      const conNombre = [LineaOcr('Nombre: LUIS FERNANDO SOLANO PEÑA', 0.8), ...mrz];
+      final r = ExtractorCostaRica().extraer(
+        const LecturaDocumento(
+          lineas: conNombre,
+          pasadas: [PasadaOcr('gris', conNombre, 0.8), PasadaOcr('clahe', mrz, 0.95)],
+        ),
+      );
+      expect(r.campos[CampoDocumento.apellidos]!.valor, 'SOLANO PEÑA');
+    });
+
     test('config: el tipo por defecto es la cédula aunque el jsonb cambie el orden', () {
       final cfg = ConfigSolicitud.desdeJson({
         ...configSolicitud,

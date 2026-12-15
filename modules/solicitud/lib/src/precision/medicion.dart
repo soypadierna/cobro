@@ -108,8 +108,13 @@ Future<String> medirPrecision({
         final x = resultados[id]!.campos[CampoDocumento.values.byName(c)];
         if (x != null && (mejor == null || x.confianza > mejor.confianza)) mejor = x;
       }
+      // Frente y reverso con números distintos: la pantalla no deja seguir (P8), nunca es seguro.
+      final numeros = {
+        for (final id in d.value) ?resultados[id]!.campos[CampoDocumento.cedula]?.valor.replaceAll(RegExp(r'\D'), ''),
+      };
+      final cruzado = c != 'cedula' || numeros.length <= 1;
       final ok = mejor != null && _normal(c, mejor.valor) == _normal(c, v[c] as String);
-      porDocumento[c]!.sumar(acierto: ok, seguro: mejor != null && mejor.confianza >= umbralConfianza);
+      porDocumento[c]!.sumar(acierto: ok, seguro: cruzado && mejor != null && mejor.confianza >= umbralConfianza);
       if (!ok) fallos.add('documento ${d.key}: $c');
     }
     final ids = {for (final id in d.value) ?resultados[id]!.identificacion};

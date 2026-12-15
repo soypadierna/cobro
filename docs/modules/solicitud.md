@@ -145,19 +145,21 @@ Paso 2, en detalle:
 - Las imágenes opcionales (no de identidad) solo se comprimen y guardan.
 - **Por documento:** tipo, origen, hora de captura, SHA-256, confianza del OCR y GPS si el usuario lo permite.
 - **Rostro (avatar):** ML Kit Face Detection en Android/iOS; en Windows, el `rostro` que devuelve el servicio `ocr` (OpenCV Haar). Se recorta en memoria (cuadrado de 192 px) y no se guarda ni se envía.
-- **Servicio `ocr`:** tres pasadas de Tesseract en paralelo (`gris`, `adaptativa`, `clahe`) devueltas en `pasadas`. Así se leen carnets con fondo de líneas o poco contraste.
+- **Servicio `ocr`:** cuatro pasadas de Tesseract en paralelo devueltas en `pasadas`: `gris` y `clahe` tal cual, y `realzada` y `adaptativa` sobre una copia realzada solo para el análisis (ampliada a 2000 px de ancho si es menor y enfocada con máscara de desenfoque). Así se leen carnets con fondo de líneas, poco contraste o letra chica. Los códigos se buscan a escala 1 y, si no aparece ninguno, ×2 y ×3 (el QR del reverso CR solo se lee ampliado). Motor: Tesseract (ADR-023).
 - **Extracción** (`ExtractorDocumento`, uno por país). Devuelve campos, tipo de identificación y lado.
-  - Códigos de barras y MRZ primero; luego OCR + expresiones regulares.
+  - Prioridad por fuente: código de barras > MRZ (dígitos de control) > OCR + expresiones regulares.
   - Cada pasada se extrae por separado y, por campo, gana la de mayor confianza. Si dos pasadas leen lo mismo, la confianza sube a 0.85.
   - Un valor que sale solo del OCR no pasa de 0.79: se pide revisarlo.
+  - Entre pasadas que leen el mismo valor sin tildes, queda el que trae tildes o Ñ (la MRZ no las tiene).
+  - **Validaciones cruzadas** (`validarCampos`, al final de `extraer`): número con el formato del país y tipo; fecha real de una persona de 18 a 100 años; nombres y apellidos solo con letras; un apellido que casi siempre lleva Ñ (NUÑEZ, MUÑOZ, PEÑA…) leído sin ella. Lo que no pasa queda en 0.4: dudoso, nunca se da por bueno. QR y MRZ con números distintos: dudoso. Frente y reverso con números distintos: no se puede seguir (P8).
   - Una lectura nueva no pisa un campo autollenado con más confianza ni lo escrito por el usuario. Si el valor es el mismo sin tildes, se queda el que las trae.
 
 | País | Documento | Qué se lee |
 |---|---|---|
 | CO | Cédula | MRZ TD1 (ICAO 9303) probada con el espécimen ICAO en ML Kit y Tesseract: fecha con dígito de control; nombres y apellidos con la confianza de su línea. Número por regex sobre OCR y contenido de PDF417/QR, siempre para revisión. El PDF417 no se decodifica campo a campo hasta verificarlo con documentos reales |
 | CR | Cédula (TSE), frente | Verificado con cédulas reales. Número `1 2345 0678`; etiquetas "Nombre:", "1°Apellido:", "2°Apellido:", "F. Nac: dd/mm/aaaa". Un solo apellido leído se marca para revisión |
-| CR | Cédula (TSE), reverso | Verificado. MRZ TD1 `IDCRI` + número de 9 (dígito de control, con corrección de dígitos del OCR) y "Nombre:" con el nombre completo, que completa los nombres truncados de la MRZ y devuelve la Ñ. El QR no se decodifica (contenido no documentado) |
-| CR | DIMEX, frente | Verificado con un DIMEX real. Sin código ni MRZ: "Apellidos" y "Nombre" con el valor en la línea siguiente, "Documento No." de 11 o 12 dígitos, "F.nac dd mm aaaa". Se reconoce por "Migración", "Extranjería", "DIMEX" o "Residente" |
+| CR | Cédula (TSE), reverso | Verificado. MRZ TD1 `IDCRI` + número de 9 (dígito de control, con corrección de dígitos del OCR) y "Nombre:" con el nombre completo, que completa los nombres truncados de la MRZ y devuelve la Ñ. QR: URL de verificación del TSE (`https://…tse.go.cr`, parámetro `cedula` de 9 dígitos); se lee el número en el equipo, la URL nunca se abre; gana a la MRZ. Algunos reversos traen además número y nombre impresos |
+| CR | DIMEX, frente | Verificado con un DIMEX real. Sin código ni MRZ: "Apellidos" y "Nombre" con el valor en la línea siguiente, "Documento No." de 11 o 12 dígitos, "F.nac dd mm aaaa" o, sin etiqueta (en la línea de la nacionalidad), la única fecha de una persona de 18 a 100 años fuera de las líneas de emisión y vencimiento (se pide revisar). Se reconoce por "Migración", "Extranjería", "DIMEX" o "Residente" |
 
 ## 8. Seguridad y privacidad
 

@@ -5,7 +5,8 @@ POST /procesar   cuerpo: la imagen (JPEG, PNG o WebP).
       "texto": str, "lineas": [{"texto": str, "confianza": float}], "confianza": float | null,
       "pasadas": [{"nombre": str, "lineas": [...], "confianza": float | null}],
       "rostro": {"x": int, "y": int, "ancho": int, "alto": int} | null}
-  pasadas: el OCR sobre tres versiones de la imagen (gris, umbral adaptativo y CLAHE). Con fotos
+  pasadas: el OCR sobre cuatro versiones de la imagen (gris y CLAHE tal cual; realzada y umbral
+    adaptativo sobre una copia ampliada y enfocada solo para el análisis). Con fotos
     reales ninguna gana siempre: el fondo (p. ej. hojas rayadas) hace fallar la segmentación de
     Tesseract en una y no en otra. La app extrae de cada pasada y se queda, por campo, con el valor
     válido de mayor confianza. "texto", "lineas" y "confianza" son los de la primera (gris).
@@ -49,11 +50,19 @@ FORMATOS = zxingcpp.BarcodeFormat.PDF417 | zxingcpp.BarcodeFormat.QRCode | zxing
 
 
 def leer_codigos(img):
-    codigos = []
-    for r in zxingcpp.read_barcodes(img, formats=FORMATOS, try_rotate=True, try_downscale=True):
-        if r.valid:
-            codigos.append({"formato": r.format.name, "texto": r.text})
-    return codigos
+    """Códigos de la imagen. La tarjeta preparada mide ~900 px y el QR del reverso queda chico:
+    si no se lee tal cual, se prueba ampliada (solo para leer; nada se guarda)."""
+    gris = numpy.asarray(img.convert("L"))
+    for escala in (1, 2, 3):
+        x = gris if escala == 1 else cv2.resize(gris, None, fx=escala, fy=escala, interpolation=cv2.INTER_CUBIC)
+        codigos = [
+            {"formato": r.format.name, "texto": r.text}
+            for r in zxingcpp.read_barcodes(x, formats=FORMATOS, try_rotate=True, try_downscale=True)
+            if r.valid
+        ]
+        if codigos:
+            return codigos
+    return []
 
 
 # Cascada frontal que viene dentro de opencv-python-headless (sin descargar modelos aparte).
@@ -72,12 +81,30 @@ def rostro(img):
     return {"x": int(x), "y": int(y), "ancho": int(w), "alto": int(h)}
 
 
+# Realce solo para el análisis (nunca se guarda): las fotos llegan comprimidas y la tarjeta
+# preparada mide ~900 px de ancho; Tesseract lee mejor con el texto más grande y nítido.
+ANCHO_ANALISIS = 2000
+
+
+def realzar(gris):
+    """Amplía (si hace falta) y enfoca con máscara de desenfoque."""
+    alto, ancho = gris.shape[:2]
+    if ancho < ANCHO_ANALISIS:
+        escala = ANCHO_ANALISIS / ancho
+        gris = cv2.resize(gris, (ANCHO_ANALISIS, round(alto * escala)), interpolation=cv2.INTER_CUBIC)
+    suave = cv2.GaussianBlur(gris, (0, 0), 2.0)
+    return cv2.addWeighted(gris, 1.6, suave, -0.6, 0)
+
+
 def variantes(img):
-    """Gris, umbral adaptativo (fondos con líneas o sombras) y CLAHE (poco contraste)."""
+    """Gris y CLAHE (poco contraste) tal cual, y gris y umbral adaptativo (fondos con líneas o
+    sombras) realzados. Cada una lee mejor unas fotos que otras: la app se queda, por campo, con
+    el mejor valor."""
     gris = numpy.asarray(img.convert("L"))
-    adaptativa = cv2.adaptiveThreshold(gris, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 31, 15)
     clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gris)
-    return [("gris", gris), ("adaptativa", adaptativa), ("clahe", clahe)]
+    realzada = realzar(gris)
+    adaptativa = cv2.adaptiveThreshold(realzada, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 41, 15)
+    return [("gris", gris), ("clahe", clahe), ("realzada", realzada), ("adaptativa", adaptativa)]
 
 
 def ocr(gris):
