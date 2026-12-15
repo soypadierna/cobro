@@ -74,7 +74,8 @@ La moneda es la del cliente (`moneda.codigo` del yaml): el monto se muestra con 
 - método de la config;
 - consentimiento aceptado, con fecha y versión del texto;
 - fiador existente y apto (`ClientesBackendContract`);
-- sin otra solicitud activa con la misma cédula.
+- sin otra solicitud activa con la misma cédula;
+- frente y reverso del mismo documento (CR, cédula con los dos lados; `documento_no_coincide`): la API relee las dos imágenes guardadas con el servicio `ocr` (`POST /comparar`, extractor de Costa Rica en Python, `infra/ocr/extractor_cr.py`) y compara tipo y número. El servicio solo responde `coincide`/`motivo`, nunca los valores. El intento queda en `auditoria` con la acción `documento_no_coincide`, sin valores (en línea, en una transacción aparte porque el envío se deshace). Si el servicio no responde no se bloquea: se audita `documento_no_verificado`.
 
 Online, un fallo responde 422 con un `codigo`. Por sync (offline), la solicitud queda `devuelta` con el motivo, para que el creador la corrija.
 
@@ -109,6 +110,7 @@ Nada sensible en URLs: la cédula va en el cuerpo. Ver solicitudes ajenas sin `v
   - **Galería:** se eligen hasta 2 imágenes a la vez (o las que falten del documento) y se previsualizan juntas.
   - **Lado de cada imagen** por su contenido: con código de barras o MRZ es el reverso; con rostro y texto (o las etiquetas del frente), el frente. Si ese lado lo tenía otra imagen sin leer, se intercambian. Si las dos son del mismo lado: "Las dos imágenes son del frente" (o "del reverso"), ambas miniaturas marcadas y no se puede continuar hasta quitar una.
   - **Estado de la lectura** bajo las miniaturas: leyendo (spinner), correcta, dudosa (con los campos a revisar) o fallida, más lo que falte.
+  - **Frente y reverso de documentos distintos** (número o tipo diferentes): lectura fallida "Las imágenes no son del mismo documento", las dos miniaturas marcadas y no se puede continuar hasta quitar una. El servidor lo repite al recibir.
   - **Tipo de documento automático** (sin selector): lo reconoce la lectura de cualquiera de las imágenes. Si la config admite más de un tipo y ninguna imagen lo dice: lectura fallida "No reconocimos el documento, toma la foto de nuevo", la imagen marcada y no se puede continuar.
   - **Tarjeta del solicitante:** avatar con el rostro recortado del carnet (o ícono), nombre en una línea (se desvanece solo si no cabe) y debajo tipo y número, `Cédula · 1 1234 0567` / `DIMEX · 1558 1234 5678`. El formato lo define el extractor de cada país (CR cédula `X XXXX XXXX`, DIMEX de a 4 desde la izquierda; CO de a miles `1 234 567 890`). Plegada por defecto; se despliega sola si la lectura no es correcta. Desplegada: nombres/apellidos, número (con error si no tiene el formato) y nacimiento (hoja con ruedas). Un dato dudoso queda resaltado hasta que el usuario lo toca y sale del campo.
   - Si la cédula ya es cliente: "Esta cédula ya está registrada como cliente" y no se puede enviar.

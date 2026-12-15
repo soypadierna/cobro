@@ -756,5 +756,33 @@ void main() {
     expect(find.text(TextosSolicitud.noReconocido), findsNothing);
     expect(find.text('DIMEX · 1558 1234 5678'), findsOneWidget);
   });
-}
 
+  testWidgets('frente y reverso de documentos distintos: lectura fallida y las dos marcadas', (tester) async {
+    final cr = <String, Object>{
+      ...configSolicitud,
+      'identificaciones': {
+        'cedula': ['cedula_frente', 'cedula_reverso'],
+        'dimex': ['cedula_frente'],
+      },
+      'pais_documento': 'CR',
+      'pais_telefono': 'CR',
+    };
+    const frente = LecturaDocumento(
+      lineas: [LineaOcr('CEDULA DE IDENTIDAD', 0.9), LineaOcr('1 1234 0567', 0.9)],
+      confianza: 0.9,
+      rostro: RectanguloRostro(20, 10, 30, 30),
+    );
+    // Reverso de otra persona: otro número.
+    const reversoOtro = LecturaDocumento(
+      lineas: [LineaOcr('2 2222 2223', 0.9), LineaOcr('IDCRI<<<<<<<<<<<<<<<<<<<<<<<<', 0.9)],
+      confianza: 0.9,
+    );
+    await abrir(tester, fuente: FuenteFalsa(porVez: 2), lector: LectorFalso(lecturas: const [frente, reversoOtro]), config: cr);
+    expect(find.text(TextosSolicitud.noCoinciden), findsOneWidget);
+    expect(tester.widgetList<CobroMiniaturaCarga>(find.byType(CobroMiniaturaCarga)).every((m) => m.marcada), isTrue);
+    // Quitar la que no corresponde levanta el aviso.
+    await tester.tap(find.bySemanticsLabel(TextosSolicitud.quitarImagen('Reverso')));
+    await tester.pumpAndSettle();
+    expect(find.text(TextosSolicitud.noCoinciden), findsNothing);
+  });
+}

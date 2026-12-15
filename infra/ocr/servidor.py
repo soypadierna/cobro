@@ -15,6 +15,10 @@ POST /preparar   cuerpo: la foto (JPEG, PNG o WebP), tal como salió de la cáma
       "imagen": str (JPEG base64, documento recortado, enderezado y orientado, lado largo <= 2000)}
   -> 422 {"codigo": "documento_no_detectado"} si no hay una tarjeta con texto legible.
   Ver preparacion.py (ADR-021). La orientación sale del contenido, nunca del EXIF.
+POST /comparar   cuerpo JSON: {"imagenes": [str, str]} (JPEG base64: frente y reverso guardados).
+  -> {"coincide": bool | null, "motivo": "numero" | "tipo" | null}
+  Lee las dos con el OCR y el extractor de Costa Rica (extractor_cr.py) y dice si son del mismo
+  documento. null: no se pudo leer el número de alguna. Nunca devuelve los valores leídos.
 GET  /health     -> {"estado": "ok"}
 
 Nunca escribe la imagen ni el texto en disco ni en los logs.
@@ -37,6 +41,7 @@ from PIL import Image, ImageOps
 # Corre con python -I (sin la carpeta del script en sys.path): /app es de root y solo lectura.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from preparacion import preparar  # noqa: E402
+from extractor_cr import comparar, identificar  # noqa: E402
 
 MAX_BYTES = 15 * 1024 * 1024
 FORMATOS = zxingcpp.BarcodeFormat.PDF417 | zxingcpp.BarcodeFormat.QRCode | zxingcpp.BarcodeFormat.DataMatrix \
@@ -126,14 +131,16 @@ class Manejador(BaseHTTPRequestHandler):
         self.responder(404, {"codigo": "no_encontrado"})
 
     def do_POST(self):
-        if self.path not in ("/procesar", "/preparar"):
+        if self.path not in ("/procesar", "/preparar", "/comparar"):
             return self.responder(404, {"codigo": "no_encontrado"})
         largo = int(self.headers.get("Content-Length") or 0)
-        if largo <= 0 or largo > MAX_BYTES:
+        if largo <= 0 or largo > (3 * MAX_BYTES if self.path == "/comparar" else MAX_BYTES):
             return self.responder(413, {"codigo": "tamano_invalido"})
         cuerpo = self.rfile.read(largo)
         if self.path == "/preparar":
             return self.preparar(cuerpo)
+        if self.path == "/comparar":
+            return self.comparar(cuerpo)
         try:
             img = ImageOps.exif_transpose(Image.open(io.BytesIO(cuerpo)))
             img.load()
@@ -152,6 +159,27 @@ class Manejador(BaseHTTPRequestHandler):
                 "pasadas": [{k: p[k] for k in ("nombre", "lineas", "confianza")} for p in pasadas],
                 "rostro": rostro(img),
             }
+        except Exception:
+            return self.responder(500, {"codigo": "error_ocr"})
+        self.responder(200, resultado)
+
+    def comparar(self, cuerpo):
+        try:
+            datos = json.loads(cuerpo)
+            imagenes = [base64.b64decode(i, validate=True) for i in datos["imagenes"]]
+            if len(imagenes) != 2:
+                raise ValueError
+            imgs = [ImageOps.exif_transpose(Image.open(io.BytesIO(b))) for b in imagenes]
+        except Exception:
+            return self.responder(415, {"codigo": "imagen_invalida"})
+        try:
+            leidas = []
+            for img in imgs:
+                vs = variantes(img)
+                with ThreadPoolExecutor(max_workers=len(vs)) as hilos:
+                    pasadas = list(hilos.map(lambda v: ocr(v[1]), vs))
+                leidas.append(identificar([[l["texto"] for l in p["lineas"]] for p in pasadas]))
+            resultado = comparar(*leidas)
         except Exception:
             return self.responder(500, {"codigo": "error_ocr"})
         self.responder(200, resultado)

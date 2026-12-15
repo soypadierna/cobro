@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ESTADOS, ErrorContrato, SolicitudNoEncontrada, type FastifyInstance, type ModuleContext } from '../../core/src/sdk.js';
 import { esquemaEnvio } from './datos.js';
 import { tieneMetadatos, tipoImagen } from './imagen.js';
-import type { Actor, ServicioSolicitudes } from './servicio.js';
+import { ErrorDocumentoNoCoincide, type Actor, type ServicioSolicitudes } from './servicio.js';
 
 const CREAR = 'solicitud.crear';
 const CORREGIR = 'solicitud.corregir';
@@ -47,16 +47,35 @@ export function rutasSolicitud(app: FastifyInstance, ctx: ModuleContext, servici
     }),
   );
 
+  /**
+   * Frente y reverso de documentos distintos: el envío se deshizo, pero el intento queda en la
+   * auditoría (en su propia transacción, sin valores).
+   */
+  async function auditandoNoCoincide<T>(req: Parameters<typeof ctx.conTransaccion>[0], fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof ErrorDocumentoNoCoincide) {
+        await ctx.conTransaccion(req, (db) =>
+          ctx.auditarLectura(db, { entidad: 'solicitudes', entidadId: e.solicitudId, accion: 'documento_no_coincide' }),
+        );
+      }
+      throw e;
+    }
+  }
+
   app.post('/solicitudes', { preHandler: ctx.requierePermiso(CREAR) }, async (req, reply) => {
     const d = parsear(esquemaEnvio, req.body);
-    const r = await ctx.conTransaccion(req, (db) => servicio.enviar(db, actor(req), d, 'online'));
+    const r = await auditandoNoCoincide(req, () =>
+      ctx.conTransaccion(req, (db) => servicio.enviar(db, actor(req), d, 'online')),
+    );
     return reply.code(201).send(r);
   });
 
   app.post('/solicitudes/:id/reenviar', { preHandler: ctx.requierePermiso(CORREGIR) }, async (req) => {
     const { id } = parsear(esquemaId, req.params);
     const d = parsear(esquemaEnvio, req.body);
-    return ctx.conTransaccion(req, (db) => servicio.reenviar(db, actor(req), id, d, 'online'));
+    return auditandoNoCoincide(req, () => ctx.conTransaccion(req, (db) => servicio.reenviar(db, actor(req), id, d, 'online')));
   });
 
   app.get('/solicitudes', { preHandler: ctx.requierePermiso([VER_PROPIAS, VER_TODAS]) }, async (req) => {

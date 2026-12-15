@@ -95,6 +95,9 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
   /// Lado reconocido por la lectura de cada imagen (id → lado).
   final Map<String, LadoDocumento> _ladosLeidos = {};
 
+  /// Tipo y número (con formato válido) leídos de cada imagen: deben coincidir entre las imágenes.
+  final Map<String, ({String? tipo, String? numero})> _identidadLeida = {};
+
   /// Problema con las imágenes del documento (mismo lado dos veces, documento no reconocido…):
   /// las imágenes se marcan y no se puede continuar hasta quitar una.
   ({String motivo, String titulo, String? detalle, Set<String> docs})? _problema;
@@ -501,6 +504,30 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
       if (cfg.identificaciones.length > 1 && id == null && _identificacion == null) {
         _problema = (motivo: 'no_reconocido', titulo: TextosSolicitud.noReconocido, detalle: null, docs: {doc.id});
       }
+      // Frente y reverso del mismo documento: mismo tipo y mismo número (P8).
+      final numero = resultado.campos[CampoDocumento.cedula]?.valor;
+      final propio = (
+        tipo: id,
+        numero: numero != null && identificacionValida(numero, pais: cfg.paisDocumento, tipo: id ?? _tipoId(cfg))
+            ? cedulaLimpia(numero)
+            : null,
+      );
+      _identidadLeida[doc.id] = propio;
+      for (final e in _identidadLeida.entries) {
+        if (e.key == doc.id || !_docs.any((d) => d.id == e.key)) continue;
+        final o = e.value;
+        final tipoDistinto = o.tipo != null && propio.tipo != null && o.tipo != propio.tipo;
+        final numeroDistinto = o.numero != null && propio.numero != null && o.numero != propio.numero;
+        if (tipoDistinto || numeroDistinto) {
+          _problema = (
+            motivo: 'no_coincide',
+            titulo: TextosSolicitud.noCoinciden,
+            detalle: TextosSolicitud.quitaLaQueNo,
+            docs: {e.key, doc.id},
+          );
+          break;
+        }
+      }
       for (final e in valores.entries) {
         final c = controladores[e.key];
         final actual = e.key == CampoDocumento.fechaNacimiento ? (_fechaIso ?? '') : c!.text;
@@ -556,6 +583,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     setState(() {
       _docs = _docs.where((x) => x.id != d.id).toList();
       _ladosLeidos.remove(d.id);
+      _identidadLeida.remove(d.id);
       if (_problema?.docs.contains(d.id) ?? false) _problema = null;
       if (_avatarDe == d.id) {
         _avatar = null;
