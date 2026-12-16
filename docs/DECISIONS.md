@@ -436,3 +436,29 @@ Formato: contexto, decisión y consecuencias. Una ADR aceptada no se edita: se r
 - `004_fiadores.sql` es de un solo sentido: borra la columna después de copiar sus datos.
 - Cambiar el texto del consentimiento exige cambiar su versión. Hoy solo se hace con el yaml y `--forzar-config` (no hay sesiones de superadmin, ADR-022).
 - `backend/core/test/solicitud.test.ts` cubre el orden, las repeticiones, el máximo, los no aptos e inexistentes, el envío de una app anterior y la versión del consentimiento guardada.
+
+## ADR-025 — Sistema visual iOS con modo claro y oscuro
+
+**Contexto.** El diseño de la pantalla "Nueva solicitud" (cédula por ambos lados) trae una tabla de colores para claro y oscuro y medidas de estilo iOS: grupos redondeados, filas con ícono y chevron, encabezado grande y barra de estado del color del fondo. La app solo tenía tema claro (ADR-017), y el inicio de la solicitud era un modal.
+
+**Decisión.**
+- **Dos juegos de colores en core.** `coloresClaros` y `coloresOscuros` con los valores del diseño. `superficie` pasa a llamarse `contenedor` y `linea` pasa a `separador`, como en el diseño. La app usa `ThemeMode.system`.
+- **Colores derivados.** El diseño no da todos los colores del modo oscuro: terciario, deshabilitado, avatar, aviso de fondo, línea de campo, círculo de botón, buscador, asa y menú emergente. Se derivan de la escala de grises de iOS y quedan marcados `TODO(diseño)` en `cobro_theme.dart`.
+- **Barra de estado** transparente, de borde a borde, con íconos de contraste. Se configura una vez en core con `CobroBarraSistema` y `activarBordeABorde()`, y cambia con el tema.
+- **Componentes nuevos en core.** `CobroPantalla` reemplaza a `CobroScaffoldModal`. Se suman `CobroEncabezado` (con la regla de ancho del subtítulo), `CobroFilaAccion` y `CobroTextoAyuda` (antes `CobroTextoLegal`). `CobroGrupo` pasa a radio 26 con margen de 8. Las medidas viven en los tokens (`espacios`, `radios`, `medidas`, `tipografia`).
+- **El inicio de la solicitud es una pantalla.** `/solicitudes/nueva` muestra "Nueva solicitud" (Tomar foto / Seleccionar fotos) y pasa al Paso 1 con `pushReplacement`. Los modales quedan para selecciones puntuales (ADR-020).
+- **Se mantienen los colores del diseño aunque bajen del contraste AA** en algunos usos. Excepciones, todas impuestas por la tabla del diseño:
+  - Claro: textoSecundario sobre el fondo, 2.89:1 (3.25 sobre el contenedor).
+  - Claro: primario como texto sobre el fondo, 4.14:1.
+  - Claro: aviso sobre el fondo, 4.40:1.
+  - Oscuro: error como texto, 3.89:1 sobre el fondo y 3.13:1 sobre el contenedor.
+  - Oscuro: éxito como texto, 3.92:1 sobre el fondo y 3.15:1 sobre el contenedor.
+  - Oscuro: primario sobre el contenedor, 4.38:1.
+  - Oscuro: blanco sobre el primario, 3.85:1.
+  
+  `packages/core/test/componentes_test.dart` fija estos mínimos para que no empeoren.
+
+**Consecuencias.**
+- Toda pantalla nueva debe verse en claro y en oscuro. Las capturas de referencia están en `docs/capturas/sistema_visual/`.
+- Lo que no tiene diseño (campos de login con etiqueta, chips y tarjeta de los mocks, hojas de fecha y país, errores del Paso 1, entre otros) queda con `TODO(diseño)` hasta tener uno.
+- La regla de estilo (`tools/test/estilo_test.dart`) sigue prohibiendo literales en la app y los módulos.
