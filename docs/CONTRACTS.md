@@ -125,9 +125,10 @@ type Decision =
 
 Estados: `enviada → en_revision → aprobada | rechazada | devuelta`, y `devuelta → enviada` (la
 corrige el creador). Cada transición deja un evento con sus valores (monto, motivo, actor).
-`DetalleSolicitud` trae la cédula, la fecha de nacimiento y el teléfono (E.164; `null` solo en
-solicitudes previas a ADR-018) descifrados: quien los muestre por la API exige permiso y audita la
-lectura.
+`DetalleSolicitud` trae la cédula, la fecha de nacimiento y los teléfonos descifrados: quien los
+muestre por la API exige permiso y audita la lectura. `telefonos` es la lista `{tipo, numero}` en
+orden (E.164; tipo `movil | casa | trabajo | referencia | otro`, ADR-027); `telefono` es el
+principal (el primero), `null` solo en solicitudes previas a ADR-018.
 `DetalleSolicitud.tipoIdentificacion` es `'cedula' | 'dimex'` (ADR-019; las filas previas quedan
 en `'cedula'`).
 

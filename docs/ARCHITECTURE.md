@@ -54,7 +54,10 @@ docs/                   este documento, CONTRACTS.md, DECISIONS.md, modules/_TEM
   - `CobroEncabezado`: título 28/700 y subtítulo 22 gris. El subtítulo mide como máximo el ancho del título +10 % (medido con `TextPainter`), en 2 líneas con elipsis.
   - `CobroGrupo`: contenedor de radio 26, sin borde ni sombra. Filas `CobroFilaAccion` de 58 de alto, con ícono 24 de trazo 1.7, texto 17, valor 15 gris y chevron 14. Separador de 1 px desde 56 hasta 16 antes del borde derecho.
   - `CobroTextoAyuda`: 13 gris, 16 bajo el grupo.
-- **Flujos y modales.** Los flujos principales son pantallas (rutas). Los modales (`CobroModal` / `CobroHoja`) quedan para selecciones puntuales: método, fecha, fiador, nota. Donde hay flecha atrás no hay "Cancelar".
+  - Estilo Contactos (ADR-026, `theme/contactos.dart`): `CobroBarraPersona` (atrás 48 + píldora con foto 40 y nombre 16/600), `CobroBotonPildora` (alto 34), `CobroFilaTelefono` y `CobroFilaAnadir` ("−" rojo / "+" verde de 22), `CobroGrupoNotas` (crece sin límite de alto), `CobroLetraSeccion` y `CobroIndiceAlfabetico` (A–Z con Ñ, 11/600), `CobroPieBoton` (botón a 40 de cada borde).
+- **Botones.** Todos son píldoras. Principal `#0072CD` con texto `#61D8FE` en los dos modos; deshabilitado con fondo contenedor y texto chevron. Botones de barra y circulares de 48. Botones grandes y textos sueltos a 40 del borde.
+- **Modales.** Título centrado 17/700; botones de 48, cerrar a la izquierda y acción a la derecha. Un campo obligatorio vacío muestra "Obligatorio" en color chevron (`placeholderObligatorio`).
+- **Flujos y modales.** Los flujos principales son pantallas (rutas). Los modales (`CobroModal` / `CobroHoja`) quedan para selecciones puntuales y el escaneo: método, fecha, fiador, tipo y país del teléfono, escaneo del documento. Donde hay flecha atrás no hay "Cancelar".
 
 ## 4. Sistema de módulos
 

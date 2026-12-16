@@ -462,3 +462,55 @@ Formato: contexto, decisión y consecuencias. Una ADR aceptada no se edita: se r
 - Toda pantalla nueva debe verse en claro y en oscuro. Las capturas de referencia están en `docs/capturas/sistema_visual/`.
 - Lo que no tiene diseño (campos de login con etiqueta, chips y tarjeta de los mocks, hojas de fecha y país, errores del Paso 1, entre otros) queda con `TODO(diseño)` hasta tener uno.
 - La regla de estilo (`tools/test/estilo_test.dart`) sigue prohibiendo literales en la app y los módulos.
+
+---
+
+## ADR-026 — Escaneo automático con cámara propia; pantallas finales de la solicitud
+
+**Contexto.** El diseño final de las pantallas 6, 7, 8, 11 y 13 quita los pasos de confirmación: la cámara toma la foto sola cuando la cédula se ve nítida, pide el reverso, lee y vuelve a capturar lo que quedó en duda, y cierra sola. El escáner de documentos de ML Kit (ADR-021) no permite guiar en vivo, recapturar con zoom ni mostrar la cámara dentro del modal. Además, la pantalla 7 ya no muestra indicadores de confianza, y el modal de nota y sus frases rápidas desaparecen.
+
+**Decisión — escaneo (13).**
+- **Cámara propia.** Plugin `camera` (CameraX en Android), cámara trasera, sin audio. Cada fotograma (YUV, reducido a 320 px) se mide en un isolate con OpenCV (`dartcv4`): tarjeta con proporción ID-1 que no toca los bordes, área, nitidez (varianza del laplaciano), brillo, reflejos (píxeles > 245) e inclinación. Se retira `google_mlkit_document_scanner`; ML Kit sigue para el texto, los códigos y el rostro.
+- **Guía en vivo** (`AnalizadorEscaneo`): "Acerca la cédula", "Más luz, evita reflejos", "Mantén quieto…". Captura sola cuando la tarjeta está completa, nítida, derecha, sin reflejos y quieta durante 3 fotogramas. Los umbrales (`UmbralesEscaneo`) son valores iniciales: se ajustan midiendo con documentos reales.
+- **Flujo con cámara** (`ControladorEscaneo`):
+  1. La captura muestra un destello; la foto preparada llena el área en 650 ms (`duracionEnderezar`).
+  2. "Frente listo · Ahora voltea la cédula". El frente se lee mientras tanto; un DIMEX no pide reverso.
+  3. "Leyendo datos · Comparando frente y reverso…" con el barrido de luz (`CobroAnalisisDocumento`).
+  4. Para cada dato por debajo de `umbralConfianza`, "Acerca la cámara" y en ámbar "Falta leer …", zoom ×1,5 y recaptura sola. Se queda la imagen que mejor leyó ese dato. Máximo 2 recapturas por dato.
+  5. El modal se cierra solo y aparece la pantalla 7.
+- **Galería:** hasta 2 imágenes, clasificadas solas como frente y reverso por su contenido. "Leyendo imágenes · Recortando y leyendo datos…". Si una no sirve (borrosa, sin tarjeta, mismo lado dos veces u otro documento), el título dice qué subir ("Sube otro reverso"), el subtítulo en ámbar dice por qué y se activa "Elegir otra imagen". Ese es el único momento con el botón activo; el resto del tiempo el botón está deshabilitado con spinner.
+- **Datos en duda llegan vacíos.** Lo que sigue por debajo del umbral tras las recapturas no se llena: el usuario lo escribe en la pantalla 7. No hay puntos ámbar ni estado "revisar".
+- **Privacidad sin cambios** (P5): la captura vive en memoria; se guarda solo la imagen preparada y comprimida. Los archivos temporales de `takePicture` se borran al leerlos.
+- **Permisos Android.** `CAMERA`; `camera.any` no es obligatorio. `RECORD_AUDIO` y `WRITE_EXTERNAL_STORAGE`, que trae el plugin, se quitan con `tools:node="remove"`.
+- **Windows** sigue solo con galería (sin cámara en vivo).
+
+**Decisión — pantallas.**
+- **7 (identidad):** foto del cliente en un círculo de 144 (rostro recortado del documento; no se pide otra foto) y botón píldora "Agregar foto" / "Editar". El botón abre una hoja: ver documentos, repetir escaneo, cambiar foto (rostro de otra imagen del documento). Grupo Nombres, Apellidos, Número, Nacimiento con "Obligatorio" en color chevron si están vacíos. Teléfonos estilo Contactos (ADR-027). Sin fila de imágenes ni indicadores.
+- **6 (crédito):** píldora con foto y nombre junto al botón atrás; monto 48/700 alineado a la izquierda; menú de método; grupo de fiadores; notas en línea, estilo Contactos, que crecen un renglón a la vez (máximo 500); texto legal sin casilla (ADR-024).
+- **11 (añadir fiador):** secciones por inicial, índice A–Z con Ñ (toque o arrastre, vibración leve), búsqueda local abajo, "+" para crear un fiador nuevo (sin diseño aún).
+- **Modal de nota y `notas_rapidas` retirados.** `declararConfig` acepta claves retiradas: se ignoran al validar, así una config vieja que todavía trae `notas_rapidas` no falla.
+- **Botón principal** `#0072CD` con texto `#61D8FE` en los dos modos (deshabilitado: contenedor y chevron). Contraste ≈ 3:1: excepción impuesta por el diseño, como las de ADR-025.
+- **Componentes nuevos en core** (`theme/contactos.dart`): `CobroBarraPersona`, `CobroPildoraPersona`, `CobroBotonPildora`, `CobroFilaTelefono`, `CobroFilaAnadir`, `CobroGrupoNotas`, `CobroLetraSeccion`, `CobroIndiceAlfabetico` y `CobroPieBoton`. Colores nuevos: `botonPrincipal`, `sobreBotonPrincipal`, `eliminar` `#FF3B30`, `anadir` `#34C759`; `placeholderObligatorio` es el chevron.
+
+**Consecuencias.**
+- Reemplaza en ADR-021 el paso "previsualizar" (y su "Usar" / "Tomar de nuevo") y el escáner de ML Kit. La preparación, el análisis, la compresión y la medición de precisión siguen igual.
+- Las guías de enderezar y alejar, la cámara que no abre, la recaptura de un dato del otro lado y el lado que falta en la galería no tienen diseño: quedan con `TODO(diseño)`. La zona exacta de un dato no se conoce (el OCR no da posiciones): el zoom va al centro.
+- El APK incluye CameraX. La detección corre en cada fotograma limitado (un isolate a la vez), sin guardar fotogramas.
+
+---
+
+## ADR-027 — Varios teléfonos por solicitud
+
+**Contexto.** La pantalla 7 permite varios teléfonos con tipo (móvil, casa, trabajo, referencia, otro), estilo Contactos. ADR-018 guardaba uno solo en `solicitudes.telefono_cifrado`.
+
+**Decisión.**
+- **Tabla `solicitud_telefonos`** (`005_telefonos.sql`): `solicitud_id` (FK con `ON DELETE CASCADE`), `tipo` (CHECK con los cinco tipos), `numero_cifrado` (`bytea`), `orden` (≥ 1, único por solicitud). El orden 1 es el principal.
+- **Migración:** copia cada `telefono_cifrado` como `movil` de orden 1 y borra la columna. Usa el mismo contexto de cifrado (`solicitudes.telefono`), así los bytes se copian sin descifrar.
+- **Validación en el servidor:** de 1 a 10 teléfonos, cada uno en E.164 y válido para su país (`libphonenumber-js`), sin repetir (`telefono_repetido`). Se reemplazan todos en cada envío y reenvío.
+- **Compatibilidad del outbox:** un envío viejo con `telefono` se lee como `[{tipo: 'movil', numero}]`.
+- **Contrato:** `DetalleSolicitud.telefonos` trae la lista; `telefono` se mantiene como el principal.
+- **App:** cada teléfono con su país (selector de país por fila); el borrador local guarda la lista en JSON (`sol_solicitudes.telefonos`) y lee la columna vieja `telefono` si la lista no existe.
+
+**Consecuencias.**
+- Reemplaza en ADR-018 la columna `telefono_cifrado` y el "teléfono obligatorio" único: ahora es al menos uno.
+- Los selectores de tipo y de país no tienen diseño: son hojas de opciones de core con `TODO(diseño)`.

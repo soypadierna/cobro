@@ -59,8 +59,9 @@ La moneda es la del cliente (`moneda.codigo` del yaml): el monto se muestra con 
 
 | Tabla | Columnas clave | Sensible | Notas |
 |---|---|---|---|
-| `solicitudes` | `id` (UUIDv7 de la app), `estado`, `tipo_identificacion` (`cedula` \| `dimex`, `003_tipo_identificacion.sql`), `cedula_cifrada`, `cedula_hmac`, `fecha_nacimiento_cifrada`, `telefono_cifrado`, `monto_solicitado`, `monto_aprobado`, `metodo`, `consentimiento_at`, `consentimiento_version`, `creado_por`, `version` | Sí | Cédula, fecha y teléfono cifrados (ADR-016). `telefono_cifrado` llega en `002_telefono.sql` y es `NULL` solo en filas previas a ADR-018; `cliente_id` queda en `NULL`. `CHECK monto_aprobado <= monto_solicitado`. Índice único parcial por `cedula_hmac` en estados activos |
+| `solicitudes` | `id` (UUIDv7 de la app), `estado`, `tipo_identificacion` (`cedula` \| `dimex`, `003_tipo_identificacion.sql`), `cedula_cifrada`, `cedula_hmac`, `fecha_nacimiento_cifrada`, `monto_solicitado`, `monto_aprobado`, `metodo`, `consentimiento_at`, `consentimiento_version`, `creado_por`, `version` | Sí | Cédula y fecha cifradas (ADR-016). `telefono_cifrado` (`002_telefono.sql`) pasó a `solicitud_telefonos` y se borró en `005_telefonos.sql` (ADR-027); `cliente_id` queda en `NULL`. `CHECK monto_aprobado <= monto_solicitado`. Índice único parcial por `cedula_hmac` en estados activos |
 | `solicitud_documentos` | `id` (= id del archivo), `tipo`, `origen` (camara/galeria), `gps_cifrado`, `capturado_at`, `sha256`, `ocr_confianza` | Sí | La imagen vive en `archivos` (sin EXIF; se rechaza si lo trae) |
+| `solicitud_telefonos` | `solicitud_id`, `tipo` (`movil` \| `casa` \| `trabajo` \| `referencia` \| `otro`), `numero_cifrado`, `orden` (`005_telefonos.sql`, ADR-027) | Sí | E.164 cifrado con el contexto `solicitudes.telefono`; el orden 1 es el principal; se reemplazan todos en cada envío |
 | `solicitud_fiadores` | `solicitud_id`, `cliente_id`, `orden` (`004_fiadores.sql`, ADR-024) | No | Un fiador por fila, en orden; sin repetir por solicitud |
 | `solicitud_eventos` | `de_estado`, `a_estado`, `actor`, `motivo`, `monto`, `at` | No | Append-only |
 
@@ -70,7 +71,7 @@ La moneda es la del cliente (`moneda.codigo` del yaml): el monto se muestra con 
 - tipo de identificación presente en la config (`identificacion_no_admitida`);
 - número con el formato del país y tipo (`cedula_invalida`): CR cédula 9 dígitos sin cero inicial, CR DIMEX 11 o 12 dígitos que empiezan en 1, CO 6 a 10 dígitos;
 - la cédula no es de un cliente existente (`cedula_ya_cliente`);
-- teléfono en E.164 y válido para su país (`libphonenumber-js`; si no, 400);
+- de 1 a 10 teléfonos con tipo, cada uno en E.164 y válido para su país (`libphonenumber-js`; si no, 400), sin repetir (`telefono_repetido`). Un envío viejo del outbox con `telefono` se lee como un móvil;
 - documentos requeridos por el tipo de identificación presentes, subidos y con el mismo SHA-256;
 - monto en el rango de la config;
 - método de la config;
@@ -83,7 +84,7 @@ Online, un fallo responde 422 con un `codigo`. Por sync (offline), la solicitud 
 
 ### App (local, cifrada con SQLCipher)
 
-- `sol_solicitudes`: borradores y solicitudes propias (estado, tipo de identificación, montos, teléfono, motivo, versión del servidor). Las columnas `telefono` y `tipo_identificacion` se agregan al abrir si faltan.
+- `sol_solicitudes`: borradores y solicitudes propias (estado, tipo de identificación, montos, teléfonos, motivo, versión del servidor). Los teléfonos van en la columna `telefonos` (JSON `[{tipo, numero}]`); si falta, se lee la columna vieja `telefono`. Las columnas se agregan al abrir si faltan.
 - `sol_documentos`: la imagen comprimida (BLOB) y su metadato hasta que el servidor confirma el envío. Después se borra el BLOB.
 - **Outbox:** `solicitud.enviar` / `solicitud.reenviar`. El `ParticipanteSolicitudes` sube los documentos (PUT idempotente por id) antes de cada operación. El estado vuelve al creador por `/sync/pull` (cambios con `destinatario`). El servidor gana.
 - Las imágenes **nunca** se guardan en la galería ni en carpetas públicas. Los temporales de la cámara se borran.
@@ -108,38 +109,25 @@ Nada sensible en URLs: la cédula va en el cuerpo. Ver solicitudes ajenas sin `v
 ## 7. UI
 
 - `/solicitudes`: "Solicitudes", la lista propia con su estado. Sincroniza al abrir.
-- `/solicitudes/nueva` y `/solicitudes/:id/corregir`: pantalla "Nueva solicitud" (ruta normal con "volver"; solo cliente nuevo, ADR-018). Selectores, fiador, nota, fecha y visor son modales de core (ADR-020). Capturas en `docs/capturas/{android,windows}_{sin_imagenes,vista_previa,analisis,cargado,visor,fecha,paso1,paso2,enviada}.png` (espécimen ficticio).
-- **Dos pasos**, con "Paso 1 de 2" discreto bajo el título. El borrador (cifrado, sin conexión) se guarda al cambiar de paso y al salir.
-  - **Paso 1 — Identidad:** documentos, preparación, análisis y datos. Aquí se resuelven los bloqueos: ya es cliente, otra solicitud activa con la misma cédula ("Esta cédula ya tiene una solicitud en curso"; se consulta a `/cedula-activa` y a las pendientes de envío del equipo), documentos que no coinciden y lectura fallida (se corrige escribiendo los datos). "Continuar" se habilita solo con la identidad validada (documento completo y sin problemas, datos válidos y revisados). Una lectura dudosa ya revisada se muestra como "Datos revisados".
-  - **Paso 2 — Crédito:** encabezado compacto y fijo (avatar, nombre y documento; se corrige volviendo al paso 1), teléfono, monto, método, fiador, nota, consentimiento y "Enviar a revisión". "Volver" (y el botón atrás del sistema) regresa al paso 1 sin perder nada.
-
-Paso 1, en detalle:
-  - **Zona de carga:** vacía ("Subir imágenes · Cédula por ambos lados") o con miniaturas en fila horizontal. El título es el tipo de identificación (Cédula / DIMEX). Tocar una miniatura muestra la imagen; la X la quita. El "+" desaparece cuando el documento está completo y no hay opcionales.
-  - **Galería:** se eligen hasta 2 imágenes a la vez (o las que falten del documento) y se previsualizan juntas.
-  - **Lado de cada imagen** por su contenido: con código de barras o MRZ es el reverso; con rostro y texto (o las etiquetas del frente), el frente. Si ese lado lo tenía otra imagen sin leer, se intercambian. Si las dos son del mismo lado: "Las dos imágenes son del frente" (o "del reverso"), ambas miniaturas marcadas y no se puede continuar hasta quitar una.
-  - **Estado de la lectura** bajo las miniaturas: leyendo (spinner), correcta, dudosa (con los campos a revisar) o fallida, más lo que falte.
-  - **Frente y reverso de documentos distintos** (número o tipo diferentes): lectura fallida "Las imágenes no son del mismo documento", las dos miniaturas marcadas y no se puede continuar hasta quitar una. El servidor lo repite al recibir.
-  - **Tipo de documento automático** (sin selector): lo reconoce la lectura de cualquiera de las imágenes. Si la config admite más de un tipo y ninguna imagen lo dice: lectura fallida "No reconocimos el documento, toma la foto de nuevo", la imagen marcada y no se puede continuar.
-  - **Tarjeta del solicitante:** avatar con el rostro recortado del carnet (o ícono), nombre en una línea (se desvanece solo si no cabe) y debajo tipo y número, `Cédula · 1 1234 0567` / `DIMEX · 1558 1234 5678`. El formato lo define el extractor de cada país (CR cédula `X XXXX XXXX`, DIMEX de a 4 desde la izquierda; CO de a miles `1 234 567 890`). Plegada por defecto; se despliega sola si la lectura no es correcta. Desplegada: nombres/apellidos, número (con error si no tiene el formato) y nacimiento (hoja con ruedas). Un dato dudoso queda resaltado hasta que el usuario lo toca y sale del campo.
-  - Si la cédula ya es cliente: "Esta cédula ya está registrada como cliente" y no se puede continuar.
-
-Paso 2, en detalle:
-  - **Teléfono** obligatorio: bandera + prefijo (CO/CR, por defecto `pais_telefono`), formato mientras se escribe.
-  - Monto con el símbolo de la moneda; el rango solo aparece como error si queda fuera. Filas Método (viene elegido `metodo_por_defecto`, si la config lo trae), Fiador (hoja; bloqueado con el motivo si no es apto) y Nota (≤ 500, hoja).
-  - Todos los campos usan el mismo estilo (`CobroCajaCampo`: etiqueta pequeña arriba, valor debajo, error dentro).
-  - Consentimiento obligatorio. "Enviar a revisión" se habilita solo cuando todo es válido.
+- `/solicitudes/nueva` y `/solicitudes/:id/corregir` (solo cliente nuevo, ADR-018). Diseño final en ADR-026. Las capturas se toman cuando se retomen las pruebas.
+  - **Inicio (8):** "Nueva solicitud · Cédula por ambos lados", filas Tomar foto (solo con cámara) y Seleccionar fotos (hasta 2), y el texto "Con la cámara, la foto se toma sola cuando la cédula se ve nítida.".
+  - **Escaneo (13):** modal con la cámara en vivo (marco blanco y "● Cámara") o la imagen elegida arriba, de borde a borde; cerrar sobre la imagen; título y subtítulo; botón abajo deshabilitado con spinner salvo "Elegir otra imagen". Captura y recaptura solas, sin confirmaciones; se cierra solo al terminar (ver Captura y extracción).
+  - **Identidad (7):** atrás 48; foto del cliente en un círculo de 144 (rostro del documento) y "Agregar foto" / "Editar", que abre una hoja con ver documentos, repetir escaneo y cambiar foto. Grupo Nombres, Apellidos, Número, Nacimiento: vacío muestra "Obligatorio"; los datos que el escaneo dejó en duda llegan vacíos. Teléfonos estilo Contactos: "−" rojo (oculto con uno solo), tipo con chevron (hoja de tipos), línea, prefijo (hoja de país) y número; "+ añadir teléfono". Al menos uno; el primero es el principal. Bloqueos (ya es cliente, otra solicitud activa, imágenes que no coinciden) en rojo bajo la foto. "Continuar" se habilita con todo completo y válido.
+  - **Crédito (6):** atrás 48 y píldora con foto y nombre; monto 48/700 editable con formato de moneda; menú del método (por defecto `metodo_por_defecto`); fiadores (foto, nombre, X; "Añadir fiador" / "Añadir otro fiador" hasta `max_fiadores`); "Notas" en línea que crece (≤ 500); texto legal de la config sin casilla (se guarda su versión) y "Enviar a revisión". "Volver" (y el botón atrás del sistema) regresa a la 7 sin perder nada.
+  - **Añadir fiador (11):** X, título y "+" (crear fiador nuevo, sin diseño aún); clientes por inicial con índice A–Z y Ñ a la derecha; foto, nombre y estado (verde "Apto" / "N fiadurías"; rojo "En mora" / "N fiadurías" en el máximo, atenuado y sin poder elegirse); sin el solicitante ni los ya añadidos; búsqueda local abajo, "Buscar por nombre o cédula".
+  - El borrador (cifrado, sin conexión) se guarda al cambiar de paso y al salir.
 - `/solicitudes/:id`: detalle con estado, motivo y montos. Si está devuelta: "Corregir y reenviar".
 
 ### Captura y extracción
 
 - **Android:**
-  - Escáner de documentos de ML Kit (con respaldo a la cámara del sistema) o galería.
+  - Escaneo con cámara propia (plugin `camera`) o galería (ADR-026). Cada fotograma se mide con OpenCV en un isolate (tarjeta ID-1, área, nitidez, brillo, reflejos, inclinación) para guiar ("Acerca la cédula", "Más luz, evita reflejos", "Mantén quieto…") y capturar solo. Pide el reverso salvo con DIMEX; cada dato en duda se recaptura sola con zoom, máximo 2 veces.
   - Lectura offline con ML Kit: códigos (PDF417, QR), texto y rostro.
 - **iOS** (preparado, sin verificar en un equipo): cámara del sistema o galería, y lectura con ML Kit en el equipo. `Info.plist` con los textos de cámara, fotos y ubicación; mínimo iOS 15.5 (`app/ios/Podfile`).
 - **Windows:** solo elegir archivo; la preparación y la lectura las hace el servicio `ocr` vía `POST /m/solicitud/preparar` y `POST /m/solicitud/ocr`.
 - **Imagen del documento de identidad** (ADR-021), en este orden fijo: preparar → previsualizar → analizar → comprimir → guardar.
   1. **Preparar:** detectar la tarjeta (contornos con proporción ID-1 sobre varios mapas; sin borde visible, el bloque de contenido), recortar y corregir la perspectiva, y orientar 0°/180° por el texto que se lee (no por EXIF). Android/iOS: OpenCV en el equipo (`dartcv4`) + ML Kit; Windows: servicio `ocr`. Mismo algoritmo y umbrales (`infra/ocr/preparacion.py` = `lib/src/preparacion/geometria.dart`).
-  2. **Previsualizar:** modal con la foto preparada, "Usar" / "Tomar de nuevo" (o "Elegir otra"). Si no se detectó el documento, solo se puede repetir.
+  2. **Mostrar:** la foto preparada llena el área del escaneo (650 ms). Sin confirmación (ADR-026): si no sirve, la cámara vuelve a capturar o la galería pide otra imagen.
   3. **Analizar** la foto preparada a resolución completa (lado largo ≤ 2000, JPEG 92, solo en memoria). La miniatura lleva el marco animado de core (`CobroAnalisisDocumento`) y el texto es el paso real que corre; al terminar, el borde queda del color del resultado (ADR-021). Capturas: `docs/capturas/android_analisis.png`, `windows_analisis.png`.
   4. **Comprimir:** lado ≤ 1600 px, JPEG 75, sin EXIF/ICC/XMP. El SHA-256 es del archivo final.
   5. **Guardar** en el almacén cifrado y el outbox. La foto original no se guarda en ningún lado (ni equipo, ni outbox, ni servidor).
@@ -177,7 +165,7 @@ Paso 2, en detalle:
   - flujo completo con aprobación por un monto menor;
   - CHECK de monto aprobado;
   - fiadores no aptos, cédula duplicada y cédula que ya es cliente;
-  - teléfono obligatorio y válido por país;
+  - teléfonos: al menos uno, válidos por país, sin repetir, varios con tipo y compatibilidad con el envío viejo;
   - cifrado en reposo;
   - permisos y aislamiento entre clientes;
   - sync offline.
