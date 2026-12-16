@@ -50,12 +50,16 @@ class _CobroAppState extends ConsumerState<CobroApp> {
     final config = ref.watch(buildConfigProvider);
     final registro = ref.watch(registroModulosProvider);
     final tema = construirTemaCobro(overridesColores: config.themeOverrides);
+    final temaOscuro = construirTemaCobro(overridesColores: config.themeOverrides, brillo: Brightness.dark);
 
     if (!registro.valido) {
       return MaterialApp(
         title: config.appName,
         theme: tema,
+        darkTheme: temaOscuro,
+        themeMode: ThemeMode.system,
         debugShowCheckedModeBanner: false,
+        builder: (_, hijo) => CobroBarraSistema(child: hijo!),
         home: PantallaErrorConfiguracion(errores: registro.errores),
       );
     }
@@ -63,7 +67,11 @@ class _CobroAppState extends ConsumerState<CobroApp> {
     return MaterialApp.router(
       title: config.appName,
       theme: tema,
+      darkTheme: temaOscuro,
+      // El modo sigue al sistema y cambia sin reiniciar la app.
+      themeMode: ThemeMode.system,
       debugShowCheckedModeBanner: false,
+      builder: (_, hijo) => CobroBarraSistema(child: hijo!),
       // Textos de Material (selector de fecha, etc.) en español.
       locale: _espanol,
       supportedLocales: const [_espanol],

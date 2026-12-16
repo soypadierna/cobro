@@ -10,6 +10,7 @@ import 'modules.g.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await activarBordeABorde();
 
   final registro = RegistroModulos.crear(modulosHabilitados);
   final secretos = SecretStoreSeguro();
