@@ -20,6 +20,7 @@ import 'package:cobro_core/cobro_core.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:solicitud/solicitud.dart';
@@ -49,7 +50,11 @@ class _FuenteArchivos implements FuenteCaptura {
 }
 
 final _raiz = GlobalKey();
-final _plataforma = Platform.isAndroid ? 'android' : 'windows';
+/// Plataforma y modo del sistema (claro u oscuro) en el nombre de cada captura.
+String get _plataforma {
+  final oscuro = WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark;
+  return '${Platform.isAndroid ? 'android' : 'windows'}_${oscuro ? 'oscuro' : 'claro'}';
+}
 
 /// [asentar] en false para capturar una animación en curso (no termina nunca de asentarse).
 Future<void> _captura(WidgetTester tester, String nombre, {bool asentar = true}) async {
@@ -110,17 +115,20 @@ void main() {
     ));
     await tester.runAsync(auth.restaurar);
     await _esperar(tester, find.byKey(const Key('login.usuario')));
+    await _captura(tester, '${_plataforma}_login');
     await tester.enterText(find.byKey(const Key('login.usuario')), _usuario);
     await tester.enterText(find.byKey(const Key('login.contrasena')), _contrasena);
     await tester.tap(find.byKey(const Key('login.entrar')));
     await _esperar(tester, find.text(TextosSolicitud.menu));
+    await _captura(tester, '${_plataforma}_inicio_app');
 
     await tester.tap(find.text(TextosSolicitud.menu));
     await _esperar(tester, find.byKey(const Key('solicitudes.nueva')));
     await tester.pumpAndSettle(); // la ruta entra deslizándose: tocar antes cae fuera de la vista
+    await _captura(tester, '${_plataforma}_lista');
     await tester.tap(find.byKey(const Key('solicitudes.nueva')));
 
-    // 8: modal de inicio.
+    // 8: pantalla de inicio (ruta, no modal).
     await _esperar(tester, find.byKey(const Key('inicio.galeria')));
     await _captura(tester, '${_plataforma}_08_inicio');
     await tester.tap(find.byKey(const Key('inicio.galeria')));
@@ -175,8 +183,10 @@ void main() {
     await _captura(tester, '${_plataforma}_sd_error_paso1');
     await escribir('solicitud.cedula', '${Random().nextInt(900000000) + 100000000}', scroll1);
     FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle(); // el teclado se cierra y la lista se reacomoda
     final fecha = find.byKey(const Key('solicitud.fecha'));
     await tester.scrollUntilVisible(fecha, 100, scrollable: scroll1);
+    await tester.pumpAndSettle();
     await tester.tap(fecha);
     await _esperar(tester, find.byKey(const Key('hoja.listo')));
     await tester.pumpAndSettle();
@@ -272,6 +282,17 @@ void main() {
       await tester.tap(fila.first);
       await tester.pumpAndSettle();
       await _captura(tester, '${_plataforma}_sd_detalle');
+    }
+
+    // Pantallas de los mocks (desde el menú de inicio).
+    for (final ruta in ['/revision', '/clientes']) {
+      GoRouter.of(tester.element(find.byType(Scaffold).last)).go('/');
+      await tester.pumpAndSettle();
+      final entrada = find.byKey(Key('menu.$ruta'));
+      if (entrada.evaluate().isEmpty) continue;
+      await tester.tap(entrada);
+      await tester.pumpAndSettle();
+      await _captura(tester, '${_plataforma}_mock${ruta.replaceAll('/', '_')}');
     }
 
     await tester.runAsync(() async {
