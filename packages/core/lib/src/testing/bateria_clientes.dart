@@ -75,6 +75,18 @@ void bateriaClientesContract(
       expect(e.apto, isFalse);
     });
 
+    test('buscar encuentra por prefijo de cédula y por palabra del nombre, sin tildes ni mayúsculas', () async {
+      final normal = (await c.buscarPorCedula(f.cedulaNormal))!;
+      expect(await c.buscar(f.cedulaNormal.substring(0, f.cedulaNormal.length - 1)), contains(normal));
+      final palabra = normal.nombre.split(' ').first;
+      expect(await c.buscar(palabra.toUpperCase()), contains(normal));
+    });
+
+    test('buscar respeta el límite y no encuentra lo inexistente', () async {
+      expect(await c.buscar(f.cedulaInexistente), isEmpty);
+      expect((await c.buscar('', limite: 1)).length, lessThanOrEqualTo(1));
+    });
+
     test('evaluarFiador lanza ClienteNoEncontrado con un id inexistente', () async {
       await expectLater(c.evaluarFiador('id-que-no-existe'), throwsA(isA<ClienteNoEncontrado>()));
     });

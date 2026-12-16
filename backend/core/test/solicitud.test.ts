@@ -162,7 +162,7 @@ describe('módulo solicitud', () => {
       fecha_nacimiento: '1990-05-17',
       monto_solicitado: '500000',
       metodo: 'Efectivo',
-      fiador_cliente_id: null,
+      fiadores: [],
       nota: null,
       consentimiento: { aceptado: true, at: new Date().toISOString(), version: 'co-2026-12' },
       documentos: docs,
@@ -248,12 +248,48 @@ describe('módulo solicitud', () => {
 
   it('fiador en mora o con el máximo de fiadurías: rechazado por la API', async () => {
     for (const fiador of ['cli-002', 'cli-003']) {
-      const r = await enviar(analista, await envioValido(analista, cedulaNueva(), { fiador_cliente_id: fiador }));
+      const r = await enviar(analista, await envioValido(analista, cedulaNueva(), { fiadores: [fiador] }));
       expect(r.statusCode).toBe(422);
       expect(r.json()).toMatchObject({ codigo: 'fiador_no_apto' });
     }
-    const ok = await enviar(analista, await envioValido(analista, cedulaNueva(), { fiador_cliente_id: 'cli-001' }));
+    const ok = await enviar(analista, await envioValido(analista, cedulaNueva(), { fiadores: ['cli-001'] }));
     expect(ok.statusCode).toBe(201);
+  });
+
+  it('varios fiadores (ADR-024): en orden, sin repetir y hasta max_fiadores', async () => {
+    const d = await envioValido(analista, cedulaNueva(), { fiadores: ['cli-004', 'cli-001'] });
+    expect((await enviar(analista, d)).statusCode).toBe(201);
+    const det = await app.inject({ method: 'GET', url: `/m/solicitud/solicitudes/${d.id}`, headers: auth(analista) });
+    expect(det.json()).toMatchObject({ fiadores: ['cli-004', 'cli-001'] });
+
+    const casos: [string[], string][] = [
+      [['cli-001', 'cli-001'], 'fiador_repetido'],
+      [['cli-001', 'cli-004', 'cli-001'], 'demasiados_fiadores'], // máximo por defecto: 2
+      [['cli-001', 'cli-002'], 'fiador_no_apto'],
+      [['cli-999'], 'fiador_no_encontrado'],
+    ];
+    for (const [fiadores, codigo] of casos) {
+      const r = await enviar(analista, await envioValido(analista, cedulaNueva(), { fiadores }));
+      expect(r.statusCode, codigo).toBe(422);
+      expect(r.json()).toMatchObject({ codigo });
+    }
+    // El solicitante no puede ser fiador de sí mismo: su cédula ya sería de un cliente.
+    const propia = await enviar(analista, await envioValido(analista, CEDULA_CLIENTE, { fiadores: ['cli-001'] }));
+    expect(propia.json()).toMatchObject({ codigo: 'cedula_ya_cliente' });
+
+    // Una app anterior (outbox con fiador_cliente_id) sigue funcionando.
+    const { fiadores: _, ...sinFiadores } = await envioValido(analista, cedulaNueva());
+    const vieja = await enviar(analista, { ...sinFiadores, fiador_cliente_id: 'cli-004' });
+    expect(vieja.statusCode).toBe(201);
+    const detVieja = await app.inject({ method: 'GET', url: `/m/solicitud/solicitudes/${sinFiadores.id}`, headers: auth(analista) });
+    expect(detVieja.json()).toMatchObject({ fiadores: ['cli-004'] });
+
+    // Consentimiento sin casilla: se guarda la versión del texto mostrado.
+    const pool = poolTenant(t.slug);
+    const fila = await pool.query('SELECT consentimiento_version, consentimiento_at FROM solicitudes WHERE id = $1', [d.id]);
+    expect(fila.rows[0]).toMatchObject({ consentimiento_version: d.consentimiento.version });
+    expect(fila.rows[0].consentimiento_at).toBeInstanceOf(Date);
+    await pool.end();
   });
 
   it('una segunda solicitud activa con la misma cédula (aunque cambie el formato) se rechaza', async () => {
@@ -462,7 +498,7 @@ describe('módulo solicitud', () => {
     expect((await push(analista, [o1])).json()).toEqual({ resultados: [{ id: o1.id, estado: 'aplicada', version: 1 }] });
     expect((await push(analista, [o1])).json()).toEqual({ resultados: [{ id: o1.id, estado: 'aplicada', version: 1 }] });
 
-    const mala = await envioValido(analista, cedulaNueva(), { fiador_cliente_id: 'cli-002' });
+    const mala = await envioValido(analista, cedulaNueva(), { fiadores: ['cli-002'] });
     expect((await push(analista, [op('enviar', mala)])).json<{ resultados: { estado: string }[] }>().resultados[0]!.estado).toBe('aplicada');
     const pull = await app.inject({ method: 'GET', url: '/sync/pull?cursor=0', headers: auth(analista) });
     const cambio = pull.json<{ cambios: { entidad_id: string; datos: Record<string, unknown> }[] }>().cambios.filter((c) => c.entidad_id === mala.id).at(-1)!;
@@ -470,7 +506,7 @@ describe('módulo solicitud', () => {
     expect(String(cambio.datos.motivo)).toMatch(/mora/i);
 
     // Otro usuario no puede corregirla; el creador sí, y vuelve a "enviada".
-    const corregida = { ...mala, fiador_cliente_id: 'cli-001' };
+    const corregida = { ...mala, fiadores: ['cli-001'] };
     const ajena = await app.inject({ method: 'POST', url: `/m/solicitud/solicitudes/${mala.id}/reenviar`, headers: auth(analista2), payload: corregida });
     expect(ajena.statusCode).toBe(403);
     const r = await app.inject({ method: 'POST', url: `/m/solicitud/solicitudes/${mala.id}/reenviar`, headers: auth(analista), payload: corregida });
@@ -537,7 +573,7 @@ describe('SolicitudesContract (módulo solicitud, PostgreSQL)', () => {
             fecha_nacimiento: '1990-01-01',
             monto_solicitado: monto.toString(),
             metodo: 'Efectivo',
-            fiador_cliente_id: null,
+            fiadores: [],
             nota: null,
             consentimiento: { aceptado: true, at: new Date().toISOString(), version: 'v1' },
             documentos: [],

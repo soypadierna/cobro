@@ -117,7 +117,10 @@ class _EstadoDetalle extends ConsumerState<PantallaDetalleSolicitud> {
             ),
           ),
         if (s.metodo != null) fila(TextosSolicitud.metodo, s.metodo!),
-        fila(TextosSolicitud.fiador, s.fiadorNombre ?? TextosSolicitud.ninguno),
+        fila(
+          s.fiadores.length > 1 ? TextosSolicitud.fiadores : TextosSolicitud.fiador,
+          s.fiadores.isEmpty ? TextosSolicitud.ninguno : s.fiadores.map((f) => f.nombre).join(', '),
+        ),
         if (_docs.isNotEmpty) ...[
           const CobroSeccion(TextosSolicitud.documentos),
           Wrap(

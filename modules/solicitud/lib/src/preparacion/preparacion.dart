@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 
 import 'geometria.dart';
 
+export 'geometria.dart' show EtapaPreparacion;
+
 /// Foto del documento lista para analizar (ADR-021): recortada al contorno, con la perspectiva
 /// corregida y orientada por su contenido. Reemplaza a la original, que no se guarda en ningún lado.
 @immutable
@@ -30,8 +32,8 @@ class DocumentoNoDetectado implements Exception {
 }
 
 abstract class PreparadorDocumento {
-  /// Lanza [DocumentoNoDetectado] o [ImagenNoLegible].
-  Future<DocumentoPreparado> preparar(Uint8List original);
+  /// Lanza [DocumentoNoDetectado] o [ImagenNoLegible]. [alEtapa] avisa cada etapa real al empezar.
+  Future<DocumentoPreparado> preparar(Uint8List original, {void Function(EtapaPreparacion etapa)? alEtapa});
 }
 
 /// Puntaje de "texto legible" de una imagen: más alto cuanto más texto se lee bien.
@@ -46,9 +48,12 @@ class PreparadorLocal implements PreparadorDocumento {
   final PuntajeTexto puntaje;
 
   @override
-  Future<DocumentoPreparado> preparar(Uint8List original) async {
-    final recorte = await Isolate.run(() => recortarDocumento(original));
+  Future<DocumentoPreparado> preparar(Uint8List original, {void Function(EtapaPreparacion etapa)? alEtapa}) async {
+    final recorte = alEtapa == null
+        ? await Isolate.run(() => recortarDocumento(original))
+        : await _recortarConEtapas(original, alEtapa);
     if (recorte == null) throw DocumentoNoDetectado();
+    alEtapa?.call(EtapaPreparacion.orientacion);
     final derecho = await puntaje(recorte.jpeg);
     final volteado = await Isolate.run(() => girar180(recorte.jpeg));
     final girado = await puntaje(volteado);
@@ -65,7 +70,9 @@ class PreparadorServidor implements PreparadorDocumento {
   final ClienteApi api;
 
   @override
-  Future<DocumentoPreparado> preparar(Uint8List original) async {
+  Future<DocumentoPreparado> preparar(Uint8List original, {void Function(EtapaPreparacion etapa)? alEtapa}) async {
+    // El servidor no informa el avance: se muestra la primera etapa mientras responde.
+    alEtapa?.call(EtapaPreparacion.bordes);
     final Map<String, dynamic> r;
     try {
       r = await api.enviarArchivo('POST', '/m/solicitud/preparar', original, nombre: 'documento.jpg', mime: mimeImagen(original));
@@ -79,6 +86,39 @@ class PreparadorServidor implements PreparadorDocumento {
       metodo: r['metodo'] as String,
       rotacion: (r['rotacion'] as num).toInt(),
     );
+  }
+}
+
+/// Recorta en otro isolate y reenvía sus etapas (un solo decodificado de la foto).
+Future<Recorte?> _recortarConEtapas(Uint8List original, void Function(EtapaPreparacion etapa) alEtapa) async {
+  final puerto = ReceivePort();
+  try {
+    await Isolate.spawn(_trabajoRecorte, (puerto.sendPort, original), onError: puerto.sendPort, errorsAreFatal: true);
+    await for (final m in puerto) {
+      switch (m) {
+        case int():
+          alEtapa(EtapaPreparacion.values[m]);
+        case ('ok', final Recorte? r):
+          return r;
+        case ('ilegible', _):
+          throw ImagenNoLegible();
+        default:
+          throw StateError('recorte: $m');
+      }
+    }
+    throw StateError('recorte sin respuesta');
+  } finally {
+    puerto.close();
+  }
+}
+
+void _trabajoRecorte((SendPort, Uint8List) args) {
+  final (puerto, original) = args;
+  try {
+    final r = recortarDocumento(original, alEtapa: (e) => puerto.send(e.index));
+    puerto.send(('ok', r));
+  } on ImagenNoLegible {
+    puerto.send(('ilegible', null));
   }
 }
 

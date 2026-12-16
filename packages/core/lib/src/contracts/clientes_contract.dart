@@ -54,4 +54,8 @@ abstract class ClientesContract {
 
   /// Evalúa si el cliente puede ser fiador. Lanza [ClienteNoEncontrado] si el id no existe.
   Future<EstadoFiador> evaluarFiador(String clienteId);
+
+  /// Busca por nombre o cédula (local, funciona sin conexión): sin distinguir mayúsculas ni
+  /// tildes, por partes del nombre o el inicio de la cédula. Texto vacío: los primeros [limite].
+  Future<List<Cliente>> buscar(String texto, {int limite = 20});
 }

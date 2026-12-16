@@ -24,6 +24,10 @@ const forma = z.object({
   monto_maximo: z.number().int().positive(),
   pais_documento: z.enum(['CO', 'CR']),
   pais_telefono: z.enum(['CO', 'CR']),
+  max_fiadores: z.number().int().min(0).max(5),
+  notas_rapidas: z.array(z.string().trim().min(1).max(60)).max(12),
+  consentimiento_version: z.string().regex(/^[\w.\-]{1,40}$/),
+  consentimiento_texto: z.string().trim().min(20).max(1000),
 });
 
 /** Metadatos de UI de cada campo (ADR-022). `superadmin`: solo la plataforma (yaml del cliente). */
@@ -79,6 +83,35 @@ const META = {
     control: 'seleccion',
     editor: 'jefe',
     opciones: ['CO', 'CR'],
+  },
+  max_fiadores: {
+    etiqueta: 'Máximo de fiadores',
+    descripcion: 'Cuántos fiadores se pueden añadir a una solicitud (0: sin fiadores).',
+    control: 'numero',
+    editor: 'jefe',
+    defecto: 2,
+  },
+  notas_rapidas: {
+    etiqueta: 'Frases rápidas de la nota',
+    descripcion: 'Frases que el analista agrega a la nota con un toque.',
+    control: 'lista',
+    editor: 'jefe',
+    defecto: ['Negocio propio', 'Referido', 'Cliente de la ruta'],
+  },
+  consentimiento_version: {
+    etiqueta: 'Versión del consentimiento',
+    descripcion: 'Se guarda con cada solicitud. Cámbiala siempre que cambie el texto.',
+    control: 'texto',
+    editor: 'superadmin',
+    defecto: '2026-12',
+  },
+  consentimiento_texto: {
+    etiqueta: 'Texto del consentimiento',
+    descripcion: 'Se muestra antes de enviar; enviar equivale a aceptarlo.',
+    control: 'texto',
+    editor: 'superadmin',
+    defecto:
+      'Al enviar, el solicitante autoriza el tratamiento de sus datos personales y la consulta de su información para estudiar esta solicitud de crédito.',
   },
 } as const satisfies Record<keyof typeof forma.shape, MetaCampoConfig>;
 

@@ -26,6 +26,11 @@ class CobroColores {
     required this.textoDeshabilitado,
     required this.velo,
     required this.sombra,
+    required this.botonCirculo,
+    required this.chevron,
+    required this.buscador,
+    required this.avatarDegradado,
+    required this.botonSobreImagen,
   });
 
   /// Acción principal, selección y enlaces.
@@ -78,6 +83,21 @@ class CobroColores {
   /// Única sombra del sistema: botones flotantes sobre imágenes (quitar miniatura).
   final Color sombra;
 
+  /// Botón circular secundario ("+" y "X" de las filas): fondo.
+  final Color botonCirculo;
+
+  /// Chevron de las filas que navegan.
+  final Color chevron;
+
+  /// Fondo del buscador.
+  final Color buscador;
+
+  /// Avatar sin foto: color final del degradado (empieza en [avatarFondo]).
+  final Color avatarDegradado;
+
+  /// Botón sobre una imagen (salir de la vista previa): negro translúcido.
+  final Color botonSobreImagen;
+
   CobroColores copiarCon(Map<String, Color> c) => CobroColores(
     primario: c['primario'] ?? primario,
     sobrePrimario: c['sobrePrimario'] ?? sobrePrimario,
@@ -99,6 +119,11 @@ class CobroColores {
     textoDeshabilitado: c['textoDeshabilitado'] ?? textoDeshabilitado,
     velo: c['velo'] ?? velo,
     sombra: c['sombra'] ?? sombra,
+    botonCirculo: c['botonCirculo'] ?? botonCirculo,
+    chevron: c['chevron'] ?? chevron,
+    buscador: c['buscador'] ?? buscador,
+    avatarDegradado: c['avatarDegradado'] ?? avatarDegradado,
+    botonSobreImagen: c['botonSobreImagen'] ?? botonSobreImagen,
   );
 
   static CobroColores lerp(CobroColores a, CobroColores b, double t) => CobroColores(
@@ -122,6 +147,11 @@ class CobroColores {
     textoDeshabilitado: Color.lerp(a.textoDeshabilitado, b.textoDeshabilitado, t)!,
     velo: Color.lerp(a.velo, b.velo, t)!,
     sombra: Color.lerp(a.sombra, b.sombra, t)!,
+    botonCirculo: Color.lerp(a.botonCirculo, b.botonCirculo, t)!,
+    chevron: Color.lerp(a.chevron, b.chevron, t)!,
+    buscador: Color.lerp(a.buscador, b.buscador, t)!,
+    avatarDegradado: Color.lerp(a.avatarDegradado, b.avatarDegradado, t)!,
+    botonSobreImagen: Color.lerp(a.botonSobreImagen, b.botonSobreImagen, t)!,
   );
 
   /// Claves válidas en theme_overrides del yaml del cliente.
@@ -146,6 +176,11 @@ class CobroColores {
     'textoDeshabilitado',
     'velo',
     'sombra',
+    'botonCirculo',
+    'chevron',
+    'buscador',
+    'avatarDegradado',
+    'botonSobreImagen',
   };
 }
 
@@ -162,6 +197,12 @@ class CobroEspacios {
     required this.margenPantalla,
     required this.pantallaArriba,
     required this.pantallaAbajo,
+    required this.fila,
+    required this.modal,
+    required this.bloqueTexto,
+    required this.perfilAbajo,
+    required this.textoGrupo,
+    required this.montoArriba,
   });
   final double xs;
   final double s;
@@ -177,6 +218,24 @@ class CobroEspacios {
   final double pantallaArriba;
   final double pantallaAbajo;
 
+  /// Relleno horizontal de una fila y sangría del separador: 14.
+  final double fila;
+
+  /// Relleno horizontal de un modal grande: 18.
+  final double modal;
+
+  /// Relleno del texto bajo la imagen de la vista previa y margen sobre el avatar: 22.
+  final double bloqueTexto;
+
+  /// Margen bajo el avatar grande: 26.
+  final double perfilAbajo;
+
+  /// Sangría de un texto suelto alineado con las filas: 6.
+  final double textoGrupo;
+
+  /// Margen sobre el monto grande: 30.
+  final double montoArriba;
+
   static CobroEspacios lerp(CobroEspacios a, CobroEspacios b, double t) => CobroEspacios(
     xs: _lerp(a.xs, b.xs, t),
     s: _lerp(a.s, b.s, t),
@@ -187,6 +246,12 @@ class CobroEspacios {
     margenPantalla: _lerp(a.margenPantalla, b.margenPantalla, t),
     pantallaArriba: _lerp(a.pantallaArriba, b.pantallaArriba, t),
     pantallaAbajo: _lerp(a.pantallaAbajo, b.pantallaAbajo, t),
+    fila: _lerp(a.fila, b.fila, t),
+    modal: _lerp(a.modal, b.modal, t),
+    bloqueTexto: _lerp(a.bloqueTexto, b.bloqueTexto, t),
+    perfilAbajo: _lerp(a.perfilAbajo, b.perfilAbajo, t),
+    textoGrupo: _lerp(a.textoGrupo, b.textoGrupo, t),
+    montoArriba: _lerp(a.montoArriba, b.montoArriba, t),
   );
 }
 
@@ -201,6 +266,10 @@ class CobroRadios {
     required this.bloque,
     required this.miniatura,
     required this.botonCarga,
+    required this.menu,
+    required this.modalGrande,
+    required this.miniaturaFila,
+    required this.buscador,
   });
 
   /// Elementos pequeños (miniaturas).
@@ -225,9 +294,24 @@ class CobroRadios {
   BorderRadius get bordeS => BorderRadius.circular(s);
   BorderRadius get bordeM => BorderRadius.circular(m);
   BorderRadius get bordeTarjeta => BorderRadius.circular(tarjeta);
+  BorderRadius get bordeMenu => BorderRadius.circular(menu);
+  BorderRadius get bordeMiniaturaFila => BorderRadius.circular(miniaturaFila);
+  BorderRadius get bordeBuscador => BorderRadius.circular(buscador);
 
   /// Chips y segmentados: píldora.
   BorderRadius get pildora => const BorderRadius.all(Radius.circular(999));
+
+  /// Menú emergente: 14.
+  final double menu;
+
+  /// Esquinas de arriba de un modal grande: 28.
+  final double modalGrande;
+
+  /// Miniatura dentro de una fila: 12.
+  final double miniaturaFila;
+
+  /// Buscador: 12.
+  final double buscador;
 
   static CobroRadios lerp(CobroRadios a, CobroRadios b, double t) => CobroRadios(
     s: _lerp(a.s, b.s, t),
@@ -237,6 +321,10 @@ class CobroRadios {
     bloque: _lerp(a.bloque, b.bloque, t),
     miniatura: _lerp(a.miniatura, b.miniatura, t),
     botonCarga: _lerp(a.botonCarga, b.botonCarga, t),
+    menu: _lerp(a.menu, b.menu, t),
+    modalGrande: _lerp(a.modalGrande, b.modalGrande, t),
+    miniaturaFila: _lerp(a.miniaturaFila, b.miniaturaFila, t),
+    buscador: _lerp(a.buscador, b.buscador, t),
   );
 }
 
@@ -256,6 +344,14 @@ class CobroTipografia {
     required this.cuerpoMenor,
     required this.nota,
     required this.boton,
+    required this.tituloBarra,
+    required this.tituloModal,
+    required this.subtituloModal,
+    required this.fila,
+    required this.legal,
+    required this.montoGrande,
+    required this.chip,
+    required this.textoLargo,
   });
 
   /// Título de pantalla: 32, extra negrita (800), tracking −0.5.
@@ -287,8 +383,33 @@ class CobroTipografia {
   /// 14: motivo bajo un estado.
   final TextStyle nota;
 
-  /// 19 negrita: botón principal.
+  /// 17 seminegrita: botones (todos píldora).
   final TextStyle boton;
+
+  /// Título de la barra de navegación: 17, negrita, centrado.
+  final TextStyle tituloBarra;
+
+  /// Título de un modal grande: 28, extra negrita.
+  final TextStyle tituloModal;
+
+  /// Subtítulo de un modal grande: 22, regular (gris).
+  final TextStyle subtituloModal;
+
+  /// Etiqueta y valor de una fila de lista: 16.
+  final TextStyle fila;
+
+  /// Texto legal y de ayuda bajo un grupo: 13.
+  final TextStyle legal;
+
+  /// Monto grande editable: 48, extra negrita.
+  final TextStyle montoGrande;
+
+  /// Chips de frases rápidas: 14, seminegrita.
+  final TextStyle chip;
+
+
+  /// Texto libre de varias líneas (nota): 17 con interlineado 1.4.
+  final TextStyle textoLargo;
 
   static CobroTipografia lerp(CobroTipografia a, CobroTipografia b, double t) => CobroTipografia(
     tituloPantalla: TextStyle.lerp(a.tituloPantalla, b.tituloPantalla, t)!,
@@ -303,6 +424,14 @@ class CobroTipografia {
     cuerpoMenor: TextStyle.lerp(a.cuerpoMenor, b.cuerpoMenor, t)!,
     nota: TextStyle.lerp(a.nota, b.nota, t)!,
     boton: TextStyle.lerp(a.boton, b.boton, t)!,
+    tituloBarra: TextStyle.lerp(a.tituloBarra, b.tituloBarra, t)!,
+    tituloModal: TextStyle.lerp(a.tituloModal, b.tituloModal, t)!,
+    subtituloModal: TextStyle.lerp(a.subtituloModal, b.subtituloModal, t)!,
+    fila: TextStyle.lerp(a.fila, b.fila, t)!,
+    legal: TextStyle.lerp(a.legal, b.legal, t)!,
+    montoGrande: TextStyle.lerp(a.montoGrande, b.montoGrande, t)!,
+    chip: TextStyle.lerp(a.chip, b.chip, t)!,
+    textoLargo: TextStyle.lerp(a.textoLargo, b.textoLargo, t)!,
   );
 }
 
@@ -318,6 +447,27 @@ class CobroMedidas {
     required this.alturaCampo,
     required this.alturaFila,
     required this.miniatura,
+    required this.barraNav,
+    required this.botonNav,
+    required this.botonCirculo,
+    required this.iconoCirculo,
+    required this.iconoNav,
+    required this.iconoChevron,
+    required this.fila,
+    required this.filaOpcion,
+    required this.filaPersona,
+    required this.filaResultado,
+    required this.filaDocumento,
+    required this.avatarPerfil,
+    required this.avatarFila,
+    required this.miniaturaFila,
+    required this.buscador,
+    required this.anchoMenu,
+    required this.punto,
+    required this.banderaFila,
+    required this.alturaNota,
+    required this.margenModalGrande,
+    required this.barraNavTexto,
   });
   final double icono;
   final double iconoGrande;
@@ -328,7 +478,7 @@ class CobroMedidas {
   /// Ancho máximo del contenido en pantallas anchas (Windows).
   final double anchoFormulario;
 
-  /// Botón principal: 64.
+  /// Botón principal (píldora): 50.
   final double alturaBoton;
 
   /// Campos de texto: 64.
@@ -340,6 +490,69 @@ class CobroMedidas {
   /// Miniatura de documento en listas.
   final double miniatura;
 
+  /// Barra de navegación: 44.
+  final double barraNav;
+
+  /// Botón circular de la barra (volver, cerrar): 32.
+  final double botonNav;
+
+  /// Botón circular de fila ("+" y "X"): 28.
+  final double botonCirculo;
+
+  /// Ícono dentro de [botonCirculo]: 13.
+  final double iconoCirculo;
+
+  /// Chevron y X de los botones de la barra: 16.
+  final double iconoNav;
+
+  /// Chevron de una fila que navega: 13.
+  final double iconoChevron;
+
+  /// Alto mínimo de una fila de lista: 46.
+  final double fila;
+
+  /// Fila de opción con ícono (modal de inicio): 56.
+  final double filaOpcion;
+
+  /// Fila de persona con avatar (fiadores): 60.
+  final double filaPersona;
+
+  /// Fila de resultado de búsqueda: 62.
+  final double filaResultado;
+
+  /// Fila con miniaturas del documento: 68.
+  final double filaDocumento;
+
+  /// Avatar grande del solicitante: 144.
+  final double avatarPerfil;
+
+  /// Avatar dentro de una fila: 36.
+  final double avatarFila;
+
+  /// Miniatura dentro de una fila: 48.
+  final double miniaturaFila;
+
+  /// Alto del buscador: 40.
+  final double buscador;
+
+  /// Ancho del menú emergente: 220.
+  final double anchoMenu;
+
+  /// Punto de estado: 8.
+  final double punto;
+
+  /// Bandera dentro de una fila: 18.
+  final double banderaFila;
+
+  /// Campo de texto de la nota: 200.
+  final double alturaNota;
+
+  /// Borde superior de un modal grande: 54.
+  final double margenModalGrande;
+
+  /// Lados de la barra con botones de texto ("Cancelar" / "Listo"): 90.
+  final double barraNavTexto;
+
   static CobroMedidas lerp(CobroMedidas a, CobroMedidas b, double t) => CobroMedidas(
     icono: _lerp(a.icono, b.icono, t),
     iconoGrande: _lerp(a.iconoGrande, b.iconoGrande, t),
@@ -349,6 +562,27 @@ class CobroMedidas {
     alturaCampo: _lerp(a.alturaCampo, b.alturaCampo, t),
     alturaFila: _lerp(a.alturaFila, b.alturaFila, t),
     miniatura: _lerp(a.miniatura, b.miniatura, t),
+    barraNav: _lerp(a.barraNav, b.barraNav, t),
+    botonNav: _lerp(a.botonNav, b.botonNav, t),
+    botonCirculo: _lerp(a.botonCirculo, b.botonCirculo, t),
+    iconoCirculo: _lerp(a.iconoCirculo, b.iconoCirculo, t),
+    iconoNav: _lerp(a.iconoNav, b.iconoNav, t),
+    iconoChevron: _lerp(a.iconoChevron, b.iconoChevron, t),
+    fila: _lerp(a.fila, b.fila, t),
+    filaOpcion: _lerp(a.filaOpcion, b.filaOpcion, t),
+    filaPersona: _lerp(a.filaPersona, b.filaPersona, t),
+    filaResultado: _lerp(a.filaResultado, b.filaResultado, t),
+    filaDocumento: _lerp(a.filaDocumento, b.filaDocumento, t),
+    avatarPerfil: _lerp(a.avatarPerfil, b.avatarPerfil, t),
+    avatarFila: _lerp(a.avatarFila, b.avatarFila, t),
+    miniaturaFila: _lerp(a.miniaturaFila, b.miniaturaFila, t),
+    buscador: _lerp(a.buscador, b.buscador, t),
+    anchoMenu: _lerp(a.anchoMenu, b.anchoMenu, t),
+    punto: _lerp(a.punto, b.punto, t),
+    banderaFila: _lerp(a.banderaFila, b.banderaFila, t),
+    alturaNota: _lerp(a.alturaNota, b.alturaNota, t),
+    margenModalGrande: _lerp(a.margenModalGrande, b.margenModalGrande, t),
+    barraNavTexto: _lerp(a.barraNavTexto, b.barraNavTexto, t),
   );
 }
 
@@ -377,6 +611,15 @@ class CobroEfectos {
     required this.duracionGiro,
     required this.duracionResultado,
     required this.grosorBordeAnalisis,
+    required this.duracionEntradaPerfil,
+    required this.retardoEntradaPerfil,
+    required this.escalaInicialPerfil,
+    required this.duracionEnderezar,
+    required this.duracionGiroCarga,
+    required this.desenfoqueSobreImagen,
+    required this.sombraMenu,
+    required this.fondoMenu,
+    required this.opacidadDeshabilitada,
   });
 
   /// Entrada y salida de un modal: 480 ms con Cubic(0.32, 0.72, 0, 1).
@@ -412,6 +655,33 @@ class CobroEfectos {
   /// El borde se resuelve en el color del resultado.
   final Duration duracionResultado;
   final double grosorBordeAnalisis;
+
+  /// Paso 1: la foto del solicitante crece desde el centro.
+  final Duration duracionEntradaPerfil;
+
+  /// Retardo antes de que crezca la foto.
+  final Duration retardoEntradaPerfil;
+
+  /// Escala inicial de la foto del solicitante.
+  final double escalaInicialPerfil;
+
+  /// Vista previa: la imagen procesada se endereza y se expande.
+  final Duration duracionEnderezar;
+
+  /// Vuelta del indicador de carga.
+  final Duration duracionGiroCarga;
+
+  /// Desenfoque del botón sobre una imagen: 8.
+  final double desenfoqueSobreImagen;
+
+  /// Sombra del menú emergente (negro al 18 %).
+  final Color sombraMenu;
+
+  /// Fondo del menú emergente (blanco al 96 %).
+  final Color fondoMenu;
+
+  /// Filas no seleccionables: 45 %.
+  final double opacidadDeshabilitada;
 
   static CobroEfectos lerp(CobroEfectos a, CobroEfectos b, double t) => t < 0.5 ? a : b;
 }

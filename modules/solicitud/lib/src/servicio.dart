@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'almacen.dart';
 import 'formato.dart';
+import 'textos.dart';
 
 /// Config del módulo para el cliente (llega en /me → config_modulos.solicitud).
 @immutable
@@ -17,7 +18,21 @@ class ConfigSolicitud {
     required this.paisDocumento,
     required this.paisTelefono,
     this.metodoPorDefecto,
+    this.maxFiadores = 1,
+    this.notasRapidas = const [],
+    this.consentimientoVersion = versionConsentimiento,
+    this.consentimientoTexto = TextosSolicitud.consentimiento,
   });
+
+  /// Fiadores que admite una solicitud (max_fiadores, ADR-024).
+  final int maxFiadores;
+
+  /// Frases que se agregan a la nota con un toque (notas_rapidas).
+  final List<String> notasRapidas;
+
+  /// Texto legal que se muestra antes de enviar y su versión (se guarda con la solicitud).
+  final String consentimientoVersion;
+  final String consentimientoTexto;
 
   final List<String> metodos;
 
@@ -87,6 +102,11 @@ class ConfigSolicitud {
       paisTelefono: paisTelefono,
       // Uno que no esté en la lista no se usa (el backend ya lo rechaza al aplicar la config).
       metodoPorDefecto: metodos.contains(j['metodo_por_defecto']) ? j['metodo_por_defecto'] as String : null,
+      // Un servidor anterior a ADR-024 no los manda: un fiador y el texto que traía la app.
+      maxFiadores: (j['max_fiadores'] as num?)?.toInt() ?? 1,
+      notasRapidas: lista('notas_rapidas') ?? const [],
+      consentimientoVersion: j['consentimiento_version'] as String? ?? versionConsentimiento,
+      consentimientoTexto: j['consentimiento_texto'] as String? ?? TextosSolicitud.consentimiento,
     );
   }
 }
@@ -105,7 +125,7 @@ Map<String, Object?> envioJson(SolicitudLocal s, List<DocumentoLocal> docs) => {
       'fecha_nacimiento': s.fechaNacimiento,
       'monto_solicitado': s.montoSolicitado?.toString(),
       'metodo': s.metodo,
-      'fiador_cliente_id': s.fiadorClienteId,
+      'fiadores': [for (final f in s.fiadores) f.id],
       'nota': (s.nota?.trim().isEmpty ?? true) ? null : s.nota!.trim(),
       'consentimiento': {
         'aceptado': true,

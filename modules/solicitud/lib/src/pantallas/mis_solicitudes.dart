@@ -6,7 +6,9 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../almacen.dart';
+import '../captura/captura.dart';
 import '../formato.dart';
+import 'inicio_solicitud.dart';
 import '../servicio.dart';
 import '../textos.dart';
 
@@ -52,9 +54,25 @@ class _EstadoMisSolicitudes extends ConsumerState<PantallaMisSolicitudes> {
     if (mounted) setState(() => _lista = l.where((s) => s.estado != EstadoLocal.borrador || s.nombres.isNotEmpty).toList());
   }
 
-  Future<void> _abrir(String ruta) async {
-    await context.push<bool>(ruta);
+  Future<void> _abrir(String ruta, {Object? extra}) async {
+    await context.push<bool>(ruta, extra: extra);
     await _refrescar();
+  }
+
+  /// "+": el modal de inicio pide las fotos del documento; al confirmarlas se abre el paso 1.
+  Future<void> _nueva() async {
+    final cfg = ref.read(configSolicitudProvider);
+    // Sin config la pantalla de la solicitud muestra el error.
+    if (cfg == null) return _abrir('/solicitudes/nueva');
+    final sesion = await mostrarInicioSolicitud(
+      context,
+      cfg: cfg,
+      fuente: ref.read(fuenteCapturaProvider),
+      preparador: ref.read(preparadorDocumentoProvider),
+      lector: ref.read(lectorDocumentoProvider),
+    );
+    if (sesion == null || !mounted) return;
+    await _abrir('/solicitudes/nueva', extra: sesion);
   }
 
   @override
@@ -73,7 +91,7 @@ class _EstadoMisSolicitudes extends ConsumerState<PantallaMisSolicitudes> {
               icono: Icons.add_rounded,
               etiqueta: TextosSolicitud.nueva,
               primario: true,
-              alPresionar: () => _abrir('/solicitudes/nueva'),
+              alPresionar: _nueva,
             )
           : null,
       hijos: [

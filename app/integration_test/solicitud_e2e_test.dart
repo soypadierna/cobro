@@ -77,14 +77,11 @@ Future<void> _esperar(WidgetTester tester, Finder f, {int segundos = 30}) async 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('login, menú, elegir imagen -> lectura (servidor o ML Kit) -> enviar', (tester) async {
+  testWidgets('login, inicio, vista previa, paso 1, paso 2 (fiador y nota) -> enviar', (tester) async {
     expect(_contrasena, isNotEmpty, reason: 'falta --dart-define=E2E_CONTRASENA');
-    // Vista alta para que las capturas muestren la pantalla completa (como las de referencia).
-    if (Platform.isAndroid) {
-      final ancho = tester.view.physicalSize.width;
-      tester.view.physicalSize = Size(ancho, ancho * 3.0);
-    } else {
-      tester.view.physicalSize = const Size(1280, 1400);
+    // Android: el tamaño real del equipo (las capturas se comparan con las del diseño).
+    if (!Platform.isAndroid) {
+      tester.view.physicalSize = const Size(430, 932);
       tester.view.devicePixelRatio = 1;
     }
     addTearDown(tester.view.reset);
@@ -113,137 +110,169 @@ void main() {
     ));
     await tester.runAsync(auth.restaurar);
     await _esperar(tester, find.byKey(const Key('login.usuario')));
-    await _captura(tester, '${_plataforma}_login');
-
     await tester.enterText(find.byKey(const Key('login.usuario')), _usuario);
     await tester.enterText(find.byKey(const Key('login.contrasena')), _contrasena);
     await tester.tap(find.byKey(const Key('login.entrar')));
     await _esperar(tester, find.text(TextosSolicitud.menu));
-    await _captura(tester, '${_plataforma}_inicio');
 
     await tester.tap(find.text(TextosSolicitud.menu));
-    await _esperar(tester, find.byTooltip(TextosSolicitud.nueva));
+    await _esperar(tester, find.byKey(const Key('solicitudes.nueva')));
     await tester.pumpAndSettle(); // la ruta entra deslizándose: tocar antes cae fuera de la vista
-    await tester.tap(find.byTooltip(TextosSolicitud.nueva));
-    await _esperar(tester, find.byTooltip(TextosSolicitud.agregarDocumento));
-    await _captura(tester, '${_plataforma}_sin_imagenes');
+    await tester.tap(find.byKey(const Key('solicitudes.nueva')));
 
-    // La pantalla es una hoja: la lista de solicitudes sigue debajo, con su propio Scrollable.
-    final scroll = find.descendant(of: find.byType(PantallaNuevaSolicitud), matching: find.byType(Scrollable)).first;
-    // Galería: las dos imágenes a la vez, una sola vista previa con las dos fotos preparadas.
-    await tester.tap(find.byTooltip(TextosSolicitud.agregarDocumento).first);
-    await _esperar(tester, find.text(TextosSolicitud.elegirImagen));
-    await tester.tap(find.text(TextosSolicitud.elegirImagen).last);
-    await _esperar(tester, find.byKey(const Key('vista.usar')));
-    expect(find.byKey(const Key('vista.imagen.1')), findsOneWidget);
-    await _captura(tester, '${_plataforma}_vista_previa');
-    await tester.tap(find.byKey(const Key('vista.usar')));
-    // Análisis en curso: marco animado sobre la miniatura y el paso real.
-    final analisis = find.byKey(const Key('solicitud.analisis'));
-    await _esperar(tester, analisis);
-    if (tester.widget<CobroAnalisisDocumento>(analisis).resultado == null) {
-      await tester.pump(const Duration(milliseconds: 600)); // la línea a media imagen
-      await _captura(tester, '${_plataforma}_analisis', asentar: false);
+    // 8: modal de inicio.
+    await _esperar(tester, find.byKey(const Key('inicio.galeria')));
+    await _captura(tester, '${_plataforma}_08_inicio');
+    await tester.tap(find.byKey(const Key('inicio.galeria')));
+
+    // 13: vista previa con las etapas reales (se captura en curso) y luego ya procesada.
+    final boton = find.byKey(const Key('vista.boton'));
+    await _esperar(tester, boton);
+    await tester.pump(const Duration(milliseconds: 300));
+    await _captura(tester, '${_plataforma}_13_vista_previa_etapas', asentar: false);
+    Finder textoBoton(String t) => find.descendant(of: boton, matching: find.text(t));
+    for (var i = 0; i < 240 && textoBoton(TextosSolicitud.usarImagenes).evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+      for (final ver in [TextosSolicitud.verFrente, TextosSolicitud.verReverso]) {
+        if (textoBoton(ver).evaluate().isNotEmpty) {
+          await tester.tap(boton);
+          await tester.pump(const Duration(milliseconds: 800)); // la siguiente puede seguir leyendo (spinner)
+        }
+      }
     }
-    // Lectura, compresión y guardado de las dos (el "+" desaparece con el documento completo).
-    bool listo() =>
-        find.byType(CobroMiniaturaCarga).evaluate().length == 2 &&
-        find.byTooltip(TextosSolicitud.agregarDocumento).evaluate().isEmpty &&
-        analisis.evaluate().isNotEmpty &&
-        tester.widget<CobroAnalisisDocumento>(analisis).resultado != null;
-    for (var j = 0; j < 240 && !listo(); j++) {
+    expect(textoBoton(TextosSolicitud.usarImagenes), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 800)); // fin del enderezado
+    await _captura(tester, '${_plataforma}_13_vista_previa', asentar: false);
+    await tester.tap(boton);
+
+    // 7: paso 1 (identidad).
+    final paso1 = find.byKey(const Key('solicitud.etapa.1'));
+    await _esperar(tester, find.descendant(of: paso1, matching: find.byKey(const Key('solicitud.nombres'))));
+    // Las dos imágenes se guardan (comprimidas) y el avatar sale del rostro del frente.
+    final avatar = find.descendant(of: find.byKey(const Key('solicitud.avatar')), matching: find.byType(Image));
+    bool guardadas() => find.byType(CobroMiniaturaFila).evaluate().length == 2 && avatar.evaluate().isNotEmpty;
+    for (var j = 0; j < 240 && !guardadas(); j++) {
       await tester.pump(const Duration(milliseconds: 500));
     }
-    expect(find.byType(CobroMiniaturaCarga), findsNWidgets(2));
-    // Cada una a su lado por el contenido (el reverso tiene MRZ).
-    expect(find.text('Frente'), findsOneWidget);
-    expect(find.text('Reverso'), findsOneWidget);
-    await _esperar(tester, find.byKey(const Key('solicitud.datos')));
-    await _captura(tester, '${_plataforma}_leido');
-    // Documento completo (cédula: frente y reverso): ya no hay botón "+".
-    expect(find.byTooltip(TextosSolicitud.agregarDocumento), findsNothing);
-    // Tocar una miniatura muestra la imagen.
-    await tester.tap(find.ancestor(of: find.text('Frente'), matching: find.byType(CobroMiniaturaCarga)));
-    await _esperar(tester, find.byType(InteractiveViewer));
-    await _captura(tester, '${_plataforma}_visor');
-    await tester.tap(find.byTooltip(TextosCore.cerrar).last);
+    expect(find.byType(CobroMiniaturaFila), findsNWidgets(2));
     await tester.pumpAndSettle();
-    // El avatar es el rostro que el servidor detectó en el frente (OpenCV).
-    await _esperar(tester, find.descendant(of: find.byKey(const Key('solicitud.datos')), matching: find.byType(Image)));
-
-    // Estado 2: imágenes cargadas, datos plegados.
-    if (find.byTooltip(TextosSolicitud.plegarDatos).evaluate().isNotEmpty) {
-      await tester.tap(find.byTooltip(TextosSolicitud.plegarDatos));
-      await tester.pumpAndSettle();
-    }
-    await _captura(tester, '${_plataforma}_cargado');
-    await tester.tap(find.byTooltip(TextosSolicitud.desplegarDatos));
-    await tester.pumpAndSettle();
-
-    // Tesseract lee la MRZ de forma irregular: se corrigen/confirman los datos. La cédula del
-    // espécimen ya puede tener una solicitud activa de otra corrida: se usa una nueva.
+    final scroll1 = find.descendant(of: paso1, matching: find.byType(Scrollable)).first;
     Finder campo(String clave) => find.descendant(of: find.byKey(Key(clave)), matching: find.byType(TextField));
-    Future<void> escribir(String clave, String valor) async {
-      await tester.scrollUntilVisible(campo(clave), 150, scrollable: scroll);
+    Future<void> escribir(String clave, String valor, Finder scroll) async {
+      await tester.scrollUntilVisible(campo(clave), 100, scrollable: scroll);
+      await tester.tap(campo(clave));
+      await tester.pumpAndSettle();
       await tester.enterText(campo(clave), valor);
       await tester.pumpAndSettle();
     }
-    await escribir('solicitud.nombres', 'ANNA MARIA');
-    await escribir('solicitud.apellidos', 'ERIKSSON');
-    await escribir('solicitud.cedula', '${Random().nextInt(900000000) + 100000000}');
+    // La lectura del espécimen es irregular: se corrigen/confirman los datos. La cédula ya puede
+    // tener una solicitud activa de otra corrida: se usa una nueva.
+    await escribir('solicitud.nombres', 'Anna Maria', scroll1);
+    await escribir('solicitud.apellidos', 'Eriksson', scroll1);
+    // Sin diseño: error de identidad en el paso 1.
+    await escribir('solicitud.cedula', '12', scroll1);
     FocusManager.instance.primaryFocus?.unfocus();
-    // Fecha: si falta o es dudosa, abrir el selector y aceptar la confirma.
+    await _captura(tester, '${_plataforma}_sd_error_paso1');
+    await escribir('solicitud.cedula', '${Random().nextInt(900000000) + 100000000}', scroll1);
+    FocusManager.instance.primaryFocus?.unfocus();
     final fecha = find.byKey(const Key('solicitud.fecha'));
-    await tester.scrollUntilVisible(fecha, 150, scrollable: scroll);
+    await tester.scrollUntilVisible(fecha, 100, scrollable: scroll1);
     await tester.tap(fecha);
-    await tester.pumpAndSettle();
     await _esperar(tester, find.byKey(const Key('hoja.listo')));
-    await _captura(tester, '${_plataforma}_fecha');
+    await tester.pumpAndSettle();
+    await _captura(tester, '${_plataforma}_sd_fecha');
     await tester.tap(find.byKey(const Key('hoja.listo')));
-    await tester.pump(const Duration(milliseconds: 600)); // verificación de cliente y solicitud activa
-    await _esperar(tester, find.text(TextosSolicitud.pasoDe(1, 2)));
-
-    // Paso 1 de 2 listo: identidad validada, "Continuar" habilitado.
+    await tester.pumpAndSettle();
+    await escribir('solicitud.telefono', '88887777', scroll1);
+    FocusManager.instance.primaryFocus?.unfocus();
+    // Sin diseño: selector de país del teléfono (se deja el mismo país).
+    await tester.tap(find.byKey(const Key('solicitud.pais')));
+    await tester.pumpAndSettle();
+    await _captura(tester, '${_plataforma}_sd_pais');
+    await tester.tap(find.text(TextosSolicitud.paises['CR']!).last);
+    await tester.pumpAndSettle();
     final continuar = find.descendant(of: find.byKey(const Key('solicitud.continuar')), matching: find.byType(FilledButton));
     for (var i = 0; i < 40 && tester.widget<FilledButton>(continuar).onPressed == null; i++) {
       await tester.pump(const Duration(milliseconds: 250));
     }
+    if (tester.widget<FilledButton>(continuar).onPressed == null) await _captura(tester, 'fallo_paso1');
     expect(tester.widget<FilledButton>(continuar).onPressed, isNotNull);
-    expect(find.text(TextosSolicitud.numeroIdentificacion('cedula')), findsOneWidget);
-    tester.state<ScrollableState>(scroll).position.jumpTo(0);
-    await _captura(tester, '${_plataforma}_paso1');
+    tester.state<ScrollableState>(scroll1).position.jumpTo(0);
+    await _captura(tester, '${_plataforma}_07_paso1');
     await tester.tap(find.byKey(const Key('solicitud.continuar')));
-    await _esperar(tester, find.text(TextosSolicitud.pasoDe(2, 2)));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('solicitud.resumen')), findsOneWidget);
 
-    await escribir('solicitud.telefono', '88887777');
-    await tester.scrollUntilVisible(find.byKey(const Key('solicitud.monto')), 150, scrollable: scroll);
+    // Paso 2: monto, método, fiador y nota.
+    // Sin diseño: monto fuera de rango.
+    await tester.enterText(find.byKey(const Key('solicitud.monto')), '1');
+    await tester.pumpAndSettle();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await _captura(tester, '${_plataforma}_sd_monto');
+    // Tras quitar el foco, enterText solo no vuelve a enfocar el campo: se toca primero.
+    await tester.tap(find.byKey(const Key('solicitud.monto')));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('solicitud.monto')), '250000');
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.byKey(const Key('solicitud.metodo')), 150, scrollable: scroll);
-    // metodo_por_defecto del cliente: viene elegido; se cambia para probar el selector.
-    expect(find.descendant(of: find.byKey(const Key('solicitud.metodo')), matching: find.text('Efectivo')), findsOneWidget);
+    FocusManager.instance.primaryFocus?.unfocus();
     await tester.tap(find.byKey(const Key('solicitud.metodo')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Transferencia').last);
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.byKey(const Key('solicitud.consentimiento')), 150, scrollable: scroll);
-    await tester.tap(find.byKey(const Key('solicitud.consentimiento')));
-    await tester.pump(const Duration(milliseconds: 600)); // verificación de "ya es cliente"
-    await tester.pumpAndSettle();
-    // Paso 2 de 2: encabezado con la identidad, crédito completo, listo para enviar.
-    tester.state<ScrollableState>(scroll).position.jumpTo(0);
-    await _captura(tester, '${_plataforma}_paso2');
 
+    // 11: modal de fiador (y, sin diseño, la búsqueda sin resultados).
+    await tester.tap(find.byKey(const Key('solicitud.agregarFiador')));
+    await _esperar(tester, find.byKey(const Key('fiador.buscar')));
+    await tester.pumpAndSettle();
+    // Sin diseño: crear fiador nuevo.
+    await tester.tap(find.byKey(const Key('fiador.crear')));
+    await tester.pumpAndSettle();
+    await _captura(tester, '${_plataforma}_sd_crear_fiador');
+    await tester.enterText(campo('fiador.buscar'), 'zzzz');
+    await _esperar(tester, find.byKey(const Key('fiador.sinResultados')));
+    await _captura(tester, '${_plataforma}_sd_sin_resultados');
+    await tester.enterText(campo('fiador.buscar'), 'prueba');
+    await _esperar(tester, find.byKey(const Key('fiador.cli-001')));
+    FocusManager.instance.primaryFocus?.unfocus();
+    await _captura(tester, '${_plataforma}_11_fiador');
+    await tester.tap(find.byKey(const Key('fiador.cli-001')));
+    await _esperar(tester, find.byKey(const Key('solicitud.fiador.0')));
+    await tester.pumpAndSettle();
+
+    // 12: modal de nota con una frase rápida de la configuración.
+    await tester.tap(find.byKey(const Key('solicitud.notaFila')));
+    await _esperar(tester, find.byKey(const Key('nota.listo')));
+    await tester.pumpAndSettle();
+    final frase = find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('nota.frase.'));
+    await tester.tap(frase.first);
+    await tester.pumpAndSettle();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await _captura(tester, '${_plataforma}_12_nota');
+    await tester.tap(find.byKey(const Key('nota.listo')));
+    await tester.pumpAndSettle();
+
+    // 6: paso 2 completo.
+    await _captura(tester, '${_plataforma}_06_paso2');
     final enviar = find.descendant(of: find.byKey(const Key('solicitud.enviar')), matching: find.byType(FilledButton));
+    for (var i = 0; i < 40 && tester.widget<FilledButton>(enviar).onPressed == null; i++) {
+      await tester.pump(const Duration(milliseconds: 250));
+    }
     expect(tester.widget<FilledButton>(enviar).onPressed, isNotNull);
     await tester.tap(find.byKey(const Key('solicitud.enviar')));
-    // La hoja se cierra (la lista de debajo también dice "Enviada": se espera el aviso).
     await _esperar(tester, find.text(TextosSolicitud.enviada));
     await tester.pumpAndSettle();
     expect(find.byType(PantallaNuevaSolicitud), findsNothing);
-    await _captura(tester, '${_plataforma}_enviada');
+    await _captura(tester, '${_plataforma}_sd_lista');
+
+    // Sin diseño: el detalle de la solicitud recién enviada.
+    final fila = find.byWidgetPredicate((w) {
+      final k = w.key;
+      return k is ValueKey<String> && k.value.startsWith('solicitudes.') && k.value != 'solicitudes.nueva';
+    });
+    if (fila.evaluate().isNotEmpty) {
+      await tester.tap(fila.first);
+      await tester.pumpAndSettle();
+      await _captura(tester, '${_plataforma}_sd_detalle');
+    }
 
     await tester.runAsync(() async {
       await boveda.abierta?.close();
