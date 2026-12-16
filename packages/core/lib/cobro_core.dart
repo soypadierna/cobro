@@ -22,6 +22,7 @@ export 'src/theme/barra_sistema.dart';
 export 'src/theme/cobro_theme.dart';
 export 'src/theme/componentes.dart';
 export 'src/theme/componentes_datos.dart';
+export 'src/theme/contactos.dart';
 export 'src/theme/flujo.dart';
 export 'src/theme/hojas.dart';
 export 'src/theme/lista.dart';

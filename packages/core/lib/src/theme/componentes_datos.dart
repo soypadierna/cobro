@@ -25,7 +25,7 @@ InputDecoration decoracionSinCaja({String? pista, TextStyle? estiloPista}) => In
 );
 
 /// Forma dibujada con trazo (ícono de línea con el grosor exacto del diseño).
-enum CobroForma { cruz, mas, chevronDerecha, chevronIzquierda, chevronAbajo, chevronArriba, check, camara, imagen }
+enum CobroForma { cruz, mas, menos, chevronDerecha, chevronIzquierda, chevronAbajo, chevronArriba, check, camara, imagen, lupa }
 
 /// Ícono de trazo en una caja de 24 unidades, escalado a [tamano]. [trazo] va en unidades de la
 /// caja (como `stroke-width` de un SVG de 24×24).
@@ -74,6 +74,15 @@ class _PintorTrazo extends CustomPainter {
           ..lineTo(12, 19)
           ..moveTo(5, 12)
           ..lineTo(19, 12);
+      case CobroForma.menos:
+        camino
+          ..moveTo(5, 12)
+          ..lineTo(19, 12);
+      case CobroForma.lupa:
+        camino
+          ..addOval(Rect.fromCircle(center: const Offset(10.5, 10.5), radius: 6.5))
+          ..moveTo(15.5, 15.5)
+          ..lineTo(20, 20);
       case CobroForma.chevronDerecha:
         camino
           ..moveTo(9, 6)

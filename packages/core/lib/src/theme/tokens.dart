@@ -31,6 +31,10 @@ class CobroColores {
     required this.buscador,
     required this.avatarDegradado,
     required this.botonSobreImagen,
+    required this.botonPrincipal,
+    required this.sobreBotonPrincipal,
+    required this.eliminar,
+    required this.anadir,
   });
 
   /// Acción principal, selección y enlaces.
@@ -98,6 +102,18 @@ class CobroColores {
   /// Botón sobre una imagen (salir de la vista previa): negro translúcido.
   final Color botonSobreImagen;
 
+  /// Fondo del botón principal (pill grande): igual en claro y oscuro.
+  final Color botonPrincipal;
+
+  /// Texto del botón principal.
+  final Color sobreBotonPrincipal;
+
+  /// Círculo "−" de quitar (estilo Contactos).
+  final Color eliminar;
+
+  /// Círculo "+" de añadir (estilo Contactos).
+  final Color anadir;
+
   CobroColores copiarCon(Map<String, Color> c) => CobroColores(
     primario: c['primario'] ?? primario,
     sobrePrimario: c['sobrePrimario'] ?? sobrePrimario,
@@ -124,6 +140,10 @@ class CobroColores {
     buscador: c['buscador'] ?? buscador,
     avatarDegradado: c['avatarDegradado'] ?? avatarDegradado,
     botonSobreImagen: c['botonSobreImagen'] ?? botonSobreImagen,
+    botonPrincipal: c['botonPrincipal'] ?? botonPrincipal,
+    sobreBotonPrincipal: c['sobreBotonPrincipal'] ?? sobreBotonPrincipal,
+    eliminar: c['eliminar'] ?? eliminar,
+    anadir: c['anadir'] ?? anadir,
   );
 
   static CobroColores lerp(CobroColores a, CobroColores b, double t) => CobroColores(
@@ -152,7 +172,14 @@ class CobroColores {
     buscador: Color.lerp(a.buscador, b.buscador, t)!,
     avatarDegradado: Color.lerp(a.avatarDegradado, b.avatarDegradado, t)!,
     botonSobreImagen: Color.lerp(a.botonSobreImagen, b.botonSobreImagen, t)!,
+    botonPrincipal: Color.lerp(a.botonPrincipal, b.botonPrincipal, t)!,
+    sobreBotonPrincipal: Color.lerp(a.sobreBotonPrincipal, b.sobreBotonPrincipal, t)!,
+    eliminar: Color.lerp(a.eliminar, b.eliminar, t)!,
+    anadir: Color.lerp(a.anadir, b.anadir, t)!,
   );
+
+  /// Pista de un campo obligatorio vacío ("Obligatorio"): el gris del chevron.
+  Color get placeholderObligatorio => chevron;
 
   /// Claves válidas en theme_overrides del yaml del cliente.
   static const Set<String> claves = {
@@ -181,6 +208,10 @@ class CobroColores {
     'buscador',
     'avatarDegradado',
     'botonSobreImagen',
+    'botonPrincipal',
+    'sobreBotonPrincipal',
+    'eliminar',
+    'anadir',
   };
 }
 
@@ -210,6 +241,12 @@ class CobroEspacios {
     required this.grupoArriba,
     required this.ayudaArriba,
     required this.subtituloArriba,
+    required this.listaModalArriba,
+    required this.letraArriba,
+    required this.letraAbajo,
+    required this.indiceSeparacion,
+    required this.margenIndice,
+    required this.listaConIndice,
   });
   final double xs;
   final double s;
@@ -264,6 +301,24 @@ class CobroEspacios {
   /// Subtítulo bajo el título del encabezado: 2.
   final double subtituloArriba;
 
+  /// Lista de un modal bajo su encabezado: 28.
+  final double listaModalArriba;
+
+  /// Letra de sección de una lista (A, B…) sobre el grupo anterior: 9.
+  final double letraArriba;
+
+  /// Grupo bajo su letra de sección: 5.
+  final double letraAbajo;
+
+  /// Entre letras del índice alfabético: 3.
+  final double indiceSeparacion;
+
+  /// Índice alfabético desde el borde derecho: 8.
+  final double margenIndice;
+
+  /// Margen derecho extra de una lista con índice alfabético: 18.
+  final double listaConIndice;
+
   static CobroEspacios lerp(CobroEspacios a, CobroEspacios b, double t) => CobroEspacios(
     xs: _lerp(a.xs, b.xs, t),
     s: _lerp(a.s, b.s, t),
@@ -287,6 +342,12 @@ class CobroEspacios {
     grupoArriba: _lerp(a.grupoArriba, b.grupoArriba, t),
     ayudaArriba: _lerp(a.ayudaArriba, b.ayudaArriba, t),
     subtituloArriba: _lerp(a.subtituloArriba, b.subtituloArriba, t),
+    listaModalArriba: _lerp(a.listaModalArriba, b.listaModalArriba, t),
+    letraArriba: _lerp(a.letraArriba, b.letraArriba, t),
+    letraAbajo: _lerp(a.letraAbajo, b.letraAbajo, t),
+    indiceSeparacion: _lerp(a.indiceSeparacion, b.indiceSeparacion, t),
+    margenIndice: _lerp(a.margenIndice, b.margenIndice, t),
+    listaConIndice: _lerp(a.listaConIndice, b.listaConIndice, t),
   );
 }
 
@@ -395,6 +456,11 @@ class CobroTipografia {
     required this.textoLargo,
     required this.tituloEncabezado,
     required this.valorFila,
+    required this.nombrePildora,
+    required this.botonFoto,
+    required this.etiquetaCampo,
+    required this.letraSeccion,
+    required this.indice,
   });
 
   /// Título de pantalla: 32, extra negrita (800), tracking −0.5.
@@ -460,6 +526,21 @@ class CobroTipografia {
   /// Valor de una fila de acción ("Hasta 2"): 15.
   final TextStyle valorFila;
 
+  /// Nombre en la píldora del cliente: 16, 600.
+  final TextStyle nombrePildora;
+
+  /// Botón pill pequeño: 15, 600.
+  final TextStyle botonFoto;
+
+  /// Etiqueta sobre un campo dentro de un grupo ("Notas"): 13.
+  final TextStyle etiquetaCampo;
+
+  /// Letra de sección de una lista: 13, 600.
+  final TextStyle letraSeccion;
+
+  /// Letras del índice alfabético: 11, 600.
+  final TextStyle indice;
+
   static CobroTipografia lerp(CobroTipografia a, CobroTipografia b, double t) => CobroTipografia(
     tituloPantalla: TextStyle.lerp(a.tituloPantalla, b.tituloPantalla, t)!,
     titulo: TextStyle.lerp(a.titulo, b.titulo, t)!,
@@ -483,6 +564,11 @@ class CobroTipografia {
     textoLargo: TextStyle.lerp(a.textoLargo, b.textoLargo, t)!,
     tituloEncabezado: TextStyle.lerp(a.tituloEncabezado, b.tituloEncabezado, t)!,
     valorFila: TextStyle.lerp(a.valorFila, b.valorFila, t)!,
+    nombrePildora: TextStyle.lerp(a.nombrePildora, b.nombrePildora, t)!,
+    botonFoto: TextStyle.lerp(a.botonFoto, b.botonFoto, t)!,
+    etiquetaCampo: TextStyle.lerp(a.etiquetaCampo, b.etiquetaCampo, t)!,
+    letraSeccion: TextStyle.lerp(a.letraSeccion, b.letraSeccion, t)!,
+    indice: TextStyle.lerp(a.indice, b.indice, t)!,
   );
 }
 
@@ -520,6 +606,12 @@ class CobroMedidas {
     required this.margenModalGrande,
     required this.barraNavTexto,
     required this.iconoFila,
+    required this.avatarPildora,
+    required this.botonFoto,
+    required this.circuloContacto,
+    required this.anchoTipoTelefono,
+    required this.divisorTelefono,
+    required this.anchoIndice,
   });
   final double icono;
   final double iconoGrande;
@@ -608,6 +700,24 @@ class CobroMedidas {
   /// Ícono de una fila: 24.
   final double iconoFila;
 
+  /// Foto de la píldora del cliente: 40.
+  final double avatarPildora;
+
+  /// Alto del botón pill pequeño ("Agregar foto"): 34.
+  final double botonFoto;
+
+  /// Círculo "−" / "+" de una fila estilo Contactos: 22.
+  final double circuloContacto;
+
+  /// Columna del tipo de teléfono (móvil, casa…) con su chevron: 72.
+  final double anchoTipoTelefono;
+
+  /// Alto de la línea vertical entre el tipo y el número: 30.
+  final double divisorTelefono;
+
+  /// Ancho del índice alfabético: 22.
+  final double anchoIndice;
+
   static CobroMedidas lerp(CobroMedidas a, CobroMedidas b, double t) => CobroMedidas(
     icono: _lerp(a.icono, b.icono, t),
     iconoGrande: _lerp(a.iconoGrande, b.iconoGrande, t),
@@ -639,6 +749,12 @@ class CobroMedidas {
     margenModalGrande: _lerp(a.margenModalGrande, b.margenModalGrande, t),
     barraNavTexto: _lerp(a.barraNavTexto, b.barraNavTexto, t),
     iconoFila: _lerp(a.iconoFila, b.iconoFila, t),
+    avatarPildora: _lerp(a.avatarPildora, b.avatarPildora, t),
+    botonFoto: _lerp(a.botonFoto, b.botonFoto, t),
+    circuloContacto: _lerp(a.circuloContacto, b.circuloContacto, t),
+    anchoTipoTelefono: _lerp(a.anchoTipoTelefono, b.anchoTipoTelefono, t),
+    divisorTelefono: _lerp(a.divisorTelefono, b.divisorTelefono, t),
+    anchoIndice: _lerp(a.anchoIndice, b.anchoIndice, t),
   );
 }
 

@@ -253,7 +253,11 @@ class CobroFila extends StatelessWidget {
     this.opaca = false,
     this.subtitulo,
     this.expandirEtiqueta = false,
+    this.valorPista = false,
   });
+
+  /// [valor] es una pista ("Obligatorio"): en el gris del chevron.
+  final bool valorPista;
 
   /// Segunda línea bajo la etiqueta (13, gris). Con ella la etiqueta ocupa el espacio libre.
   final String? subtitulo;
@@ -327,7 +331,10 @@ class CobroFila extends StatelessWidget {
                       textAlign: TextAlign.right,
                       maxLines: lineasValor,
                       overflow: TextOverflow.ellipsis,
-                      style: fila.copyWith(color: c.textoSecundario, height: lineasValor > 1 ? 1.35 : null),
+                      style: fila.copyWith(
+                        color: valorPista ? c.placeholderObligatorio : c.textoSecundario,
+                        height: lineasValor > 1 ? 1.35 : null,
+                      ),
                     ),
             ),
             if (!persona && valor != null && fin != null) ...[SizedBox(width: e.s), fin!],
@@ -430,7 +437,7 @@ class CobroFilaCampo extends StatelessWidget {
                     autofillHints: autollenado,
                     style: fila.copyWith(color: c.textoSecundario),
                     cursorColor: c.primario,
-                    decoration: decoracionSinCaja(pista: pista, estiloPista: fila.copyWith(color: c.textoTerciario)),
+                    decoration: decoracionSinCaja(pista: pista, estiloPista: fila.copyWith(color: c.placeholderObligatorio)),
                   ),
                 ),
               ),
@@ -537,9 +544,15 @@ class CobroFilaAccion extends StatelessWidget {
 /// las filas (24 más adentro que el margen de la pantalla). El subtítulo mide como mucho el ancho
 /// del título más 10 % y ocupa a lo sumo 2 renglones (con elipsis).
 class CobroEncabezado extends StatelessWidget {
-  const CobroEncabezado({super.key, required this.titulo, this.subtitulo});
+  const CobroEncabezado({super.key, required this.titulo, this.subtitulo, this.colorSubtitulo, this.vivo = false});
   final String titulo;
   final String? subtitulo;
+
+  /// Otro color para el subtítulo (p. ej. un aviso en ámbar).
+  final Color? colorSubtitulo;
+
+  /// Título y subtítulo cambian solos (escaneo): el lector de pantalla los anuncia.
+  final bool vivo;
 
   @override
   Widget build(BuildContext context) {
@@ -562,16 +575,19 @@ class CobroEncabezado extends StatelessWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Semantics(header: true, child: Text(titulo, style: estiloTitulo)),
+              Semantics(header: true, liveRegion: vivo, child: Text(titulo, style: estiloTitulo)),
               if (subtitulo != null) ...[
                 SizedBox(height: t.espacios.subtituloArriba),
                 SizedBox(
                   width: anchoSubtitulo,
-                  child: Text(
-                    subtitulo!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.tipografia.subtituloModal.copyWith(color: c.textoSecundario),
+                  child: Semantics(
+                    liveRegion: vivo,
+                    child: Text(
+                      subtitulo!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.tipografia.subtituloModal.copyWith(color: colorSubtitulo ?? c.textoSecundario),
+                    ),
                   ),
                 ),
               ],
@@ -600,7 +616,7 @@ class CobroTextoAyuda extends StatelessWidget {
   }
 }
 
-/// Buscador: fondo gris claro, radio 12, alto 40, lupa y pista.
+/// Buscador pill: alto 48, lupa y pista; a lo ancho de un grupo.
 class CobroBuscador extends StatelessWidget {
   const CobroBuscador({
     super.key,
@@ -626,12 +642,12 @@ class CobroBuscador extends StatelessWidget {
       height: t.medidas.buscador,
       // Es un campo: la misma sangría que un grupo.
       margin: EdgeInsets.symmetric(horizontal: e.grupo),
-      padding: EdgeInsets.symmetric(horizontal: e.sm),
+      padding: EdgeInsets.symmetric(horizontal: e.m),
       decoration: BoxDecoration(color: c.buscador, borderRadius: t.radios.bordeBuscador),
       child: Row(
         children: [
-          ExcludeSemantics(child: Icon(Icons.search_rounded, size: e.m + 2, color: c.iconoSecundario)),
-          SizedBox(width: e.s),
+          CobroTrazo(CobroForma.lupa, tamano: t.medidas.iconoNav + 2, trazo: 2.2, color: c.iconoSecundario),
+          SizedBox(width: e.sm),
           Expanded(
             child: TextField(
               controller: controlador,
