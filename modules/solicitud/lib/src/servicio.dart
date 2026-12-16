@@ -19,7 +19,6 @@ class ConfigSolicitud {
     required this.paisTelefono,
     this.metodoPorDefecto,
     this.maxFiadores = 1,
-    this.notasRapidas = const [],
     this.consentimientoVersion = versionConsentimiento,
     this.consentimientoTexto = TextosSolicitud.consentimiento,
   });
@@ -27,8 +26,6 @@ class ConfigSolicitud {
   /// Fiadores que admite una solicitud (max_fiadores, ADR-024).
   final int maxFiadores;
 
-  /// Frases que se agregan a la nota con un toque (notas_rapidas).
-  final List<String> notasRapidas;
 
   /// Texto legal que se muestra antes de enviar y su versión (se guarda con la solicitud).
   final String consentimientoVersion;
@@ -104,7 +101,6 @@ class ConfigSolicitud {
       metodoPorDefecto: metodos.contains(j['metodo_por_defecto']) ? j['metodo_por_defecto'] as String : null,
       // Un servidor anterior a ADR-024 no los manda: un fiador y el texto que traía la app.
       maxFiadores: (j['max_fiadores'] as num?)?.toInt() ?? 1,
-      notasRapidas: lista('notas_rapidas') ?? const [],
       consentimientoVersion: j['consentimiento_version'] as String? ?? versionConsentimiento,
       consentimientoTexto: j['consentimiento_texto'] as String? ?? TextosSolicitud.consentimiento,
     );
@@ -119,7 +115,7 @@ Map<String, Object?> envioJson(SolicitudLocal s, List<DocumentoLocal> docs) => {
       'id': s.id,
       'tipo_identificacion': s.tipoIdentificacion,
       'cedula': s.cedula,
-      'telefono': s.telefono,
+      'telefonos': [for (final t in s.telefonos) t.aJson()],
       'nombres': s.nombres,
       'apellidos': s.apellidos,
       'fecha_nacimiento': s.fechaNacimiento,

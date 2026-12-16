@@ -61,10 +61,8 @@ abstract final class TextosSolicitud {
   static const extrayendoDatos = 'Extrayendo datos…';
   static const verificandoCoincidencias = 'Verificando coincidencias…';
   static const lecturaCorrecta = 'Lectura correcta';
-  static const lecturaDudosa = 'Lectura dudosa';
   static const datosRevisados = 'Datos revisados';
   static const lecturaFallida = 'No se pudo leer';
-  static const escribeDatos = 'Escribe los datos a mano o toma otra foto';
   static const confirmaDatos = 'Confirma que coinciden con la cédula';
   static String revisa(List<String> campos) => 'Revisa ${_lista(campos)}';
   static const camposRevisar = {
@@ -82,9 +80,7 @@ abstract final class TextosSolicitud {
   static const nombres = 'Nombres';
   static const apellidos = 'Apellidos';
   static const nacimiento = 'Nacimiento';
-  static const elegir = 'Elegir';
   static const listo = 'Listo';
-  static const telefono = 'Teléfono';
   static const paisTelefono = 'País del teléfono';
   static const telefonoInvalido = 'Número inválido para este país';
   static const paises = {'CO': 'Colombia', 'CR': 'Costa Rica'};
@@ -101,8 +97,6 @@ abstract final class TextosSolicitud {
   static const fiadorApto = 'Apto para ser fiador';
   static const fiadorEnMora = 'El fiador está en mora';
   static String fiadorMaximo(int n) => 'El fiador ya tiene $n fiadurías activas (máximo alcanzado)';
-  static const nota = 'Nota';
-  static const opcional = 'Opcional';
   static const consentimiento =
       'El solicitante autoriza el tratamiento de sus datos personales y la consulta de su información '
       'para estudiar esta solicitud de crédito.';
@@ -151,38 +145,18 @@ abstract final class TextosSolicitud {
   static const inicioSubtitulo = 'Cédula por ambos lados';
   static const seleccionarFotos = 'Seleccionar fotos';
   static String hasta(int n) => 'Hasta $n';
-  static const inicioLegal =
-      'Las imágenes se recortan y enderezan antes de analizarse. Se guardan cifradas y solo se usan para '
-      'estudiar esta solicitud de crédito.';
-  static const cancelar = 'Cancelar';
-  static const salirVistaPrevia = 'Salir de la vista previa';
+  static const inicioLegal = 'Con la cámara, la foto se toma sola cuando la cédula se ve nítida.';
   static const fotoOriginal = 'Foto del documento tal como se tomó';
   static String tituloLado(String identificacion, String lado) =>
       '${lado == 'reverso' ? 'Reverso' : 'Frente'} de ${identificacion == 'dimex' ? 'DIMEX' : 'cédula'}';
   // Etapas reales de la preparación y la lectura.
-  static const detectandoBordes = 'Detectando bordes…';
-  static const recortando = 'Recortando el documento…';
-  static const enderezando = 'Enderezando…';
   static const leyendoDatos = 'Leyendo datos…';
-  static const listaFaltaReverso = 'Lista. Falta el reverso.';
-  static const listaFaltaFrente = 'Lista. Falta el frente.';
-  static const listaRevisa = 'Lista. Revisa que se lea bien.';
-  static const noSeLeyeron = 'No pudimos leer los datos. Podrás escribirlos en el siguiente paso.';
   static const verReverso = 'Ver reverso';
   static const verFrente = 'Ver frente';
-  static const usarImagenes = 'Usar imágenes';
-  static const usarImagen = 'Usar imagen';
   // TODO(diseño): sin diseño para repetir una foto ni para pedir el lado que falta.
-  static const repetirFoto = 'Repetir foto';
-  static const tomarReverso = 'Tomar reverso';
-  static const elegirReverso = 'Elegir reverso';
 
   // ---------------------------------------------------------------- rediseño (pasos 1 y 2, fiador, nota)
-  static const agregar = 'Agregar';
   static const numero = 'Número';
-  static const identificacionesMinuscula = {'cedula': 'cédula', 'dimex': 'dimex'};
-  static String identificacionMinuscula(String t) => identificacionesMinuscula[t] ?? t;
-  static const pistaTelefono = '0000 0000';
   static const anadirFiador = 'Añadir fiador';
   static const anadirOtroFiador = 'Añadir otro fiador';
   static String quitarFiadorDe(String nombre) => 'Quitar a $nombre como fiador';
@@ -194,8 +168,66 @@ abstract final class TextosSolicitud {
   static const apto = 'Apto';
   static const enMora = 'En mora';
   static String fiadurias(int n) => n == 1 ? '1 fiaduría' : '$n fiadurías';
-  static const notaPista = 'Escribe una nota';
-  static String contador(int n, int max) => '$n / $max';
+
+  // ---------------------------------------------------------------- escaneo (13, ADR-026)
+  static const cerrarEscaneo = 'Cerrar el escaneo';
+  static const camara = 'Cámara';
+  static const acercaCedula = 'Acerca la cédula';
+  static const masLuz = 'Más luz, evita reflejos';
+  static const mantenQuieto = 'Mantén quieto…';
+  // TODO(diseño): guías sin diseño (tarjeta inclinada o demasiado cerca).
+  static const enderezaCedula = 'Endereza la cédula';
+  static const alejaCedula = 'Aleja un poco la cédula';
+  static const frenteListo = 'Frente listo';
+  static const reversoListo = 'Reverso listo';
+  static const volteaCedula = 'Ahora voltea la cédula';
+  static const leyendoDatosTitulo = 'Leyendo datos';
+  static const comparando = 'Comparando frente y reverso…';
+  static const acercaCamara = 'Acerca la cámara';
+  static String faltaLeer(String campo) => 'Falta leer ${camposRevisar[campo] ?? campo}';
+  static String faltaLeerDel(String campo, String lado) => '${faltaLeer(campo)} del $lado';
+  static const leyendoImagenes = 'Leyendo imágenes';
+  static const recortandoYLeyendo = 'Recortando y leyendo datos…';
+  static String subeOtro(String lado) => 'Sube otro $lado';
+  static String subeEl(String lado) => 'Sube el $lado';
+  static String falta(String lado) => 'Falta el $lado';
+  static const seVeBorroso = 'Este se ve borroso';
+  static const noEsMismoDocumento = 'No es del mismo documento';
+  static String sonDelMismoLado(String lado) => 'Las dos son del $lado';
+  static const elegirOtraImagen = 'Elegir otra imagen';
+  static const escaneando = 'Escaneando el documento';
+  // TODO(diseño): sin diseño para la cámara que no abre.
+  static const sinCamara = 'No se pudo abrir la cámara';
+  static const usaGaleria = 'Permite la cámara en los ajustes o elige imágenes';
+
+  // ---------------------------------------------------------------- información del cliente (7)
+  static const obligatorio = 'Obligatorio';
+  static const agregarFoto = 'Agregar foto';
+  static const editarFoto = 'Editar';
+  // TODO(diseño): la hoja "Editar / Agregar foto" no tiene diseño.
+  static const fotoCliente = 'Foto del cliente';
+  static const verDocumentos = 'Ver documentos';
+  static const repetirEscaneo = 'Repetir escaneo';
+  static const cambiarFoto = 'Cambiar foto';
+  static const sinOtraFoto = 'No hay otro rostro en las imágenes del documento';
+  static const tiposTelefono = {
+    'movil': 'móvil',
+    'casa': 'casa',
+    'trabajo': 'trabajo',
+    'referencia': 'referencia',
+    'otro': 'otro',
+  };
+  static String tipoTelefono(String t) => tiposTelefono[t] ?? t;
+  static const tipoDeTelefono = 'Tipo de teléfono';
+  static const anadirTelefono = 'añadir teléfono';
+  static String quitarTelefono(String tipo) => 'Quitar el teléfono $tipo';
+  static const volver = 'Volver';
+
+  // ---------------------------------------------------------------- crédito (6)
+  static const notas = 'Notas';
+  static const escanearDocumento = 'Escanear documento';
+  static const nuevoFiador = 'Nuevo fiador';
+  static const indiceAlfabetico = 'Índice alfabético';
 
   /// Título de una solicitud creada en otro equipo: el pull no trae datos personales.
   static String solicitudDel(String fecha) => 'Solicitud del $fecha';

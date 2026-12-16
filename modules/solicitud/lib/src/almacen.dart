@@ -35,6 +35,30 @@ class FiadorLocal {
   int get hashCode => Object.hash(id, nombre, cedula);
 }
 
+/// Tipos de teléfono (ADR-027). El primero de la lista es el principal.
+abstract final class TiposTelefono {
+  static const movil = 'movil';
+  static const todos = ['movil', 'casa', 'trabajo', 'referencia', 'otro'];
+}
+
+/// Teléfono de una solicitud (ADR-027): tipo y número. En E.164 al enviar; en un borrador puede ir
+/// incompleto (prefijo + dígitos).
+@immutable
+class TelefonoLocal {
+  const TelefonoLocal({required this.tipo, required this.numero});
+  final String tipo;
+  final String numero;
+
+  Map<String, String> aJson() => {'tipo': tipo, 'numero': numero};
+  static TelefonoLocal desdeJson(Map<String, dynamic> j) =>
+      TelefonoLocal(tipo: j['tipo'] as String? ?? TiposTelefono.movil, numero: j['numero'] as String? ?? '');
+
+  @override
+  bool operator ==(Object other) => other is TelefonoLocal && other.tipo == tipo && other.numero == numero;
+  @override
+  int get hashCode => Object.hash(tipo, numero);
+}
+
 @immutable
 class SolicitudLocal {
   const SolicitudLocal({
@@ -43,7 +67,7 @@ class SolicitudLocal {
     this.accion,
     this.clienteId,
     this.cedula = '',
-    this.telefono,
+    this.telefonos = const [],
     this.tipoIdentificacion = 'cedula',
     this.nombres = '',
     this.apellidos = '',
@@ -69,8 +93,8 @@ class SolicitudLocal {
   final String? clienteId;
   final String cedula;
 
-  /// E.164 (ADR-018).
-  final String? telefono;
+  /// En orden; el primero es el principal (ADR-027).
+  final List<TelefonoLocal> telefonos;
 
   /// 'cedula' | 'dimex' (ADR-019): define las imágenes requeridas.
   final String tipoIdentificacion;
@@ -94,6 +118,16 @@ class SolicitudLocal {
 
   String get nombreCompleto => '$nombres $apellidos'.trim();
 
+  /// Los borradores anteriores a ADR-027 guardaban un solo teléfono (móvil) en su columna.
+  static List<TelefonoLocal> _telefonos(QueryRow r) {
+    final json = r.data['telefonos'] as String?;
+    if (json != null) {
+      return [for (final t in jsonDecode(json) as List<dynamic>) TelefonoLocal.desdeJson(t as Map<String, dynamic>)];
+    }
+    final uno = r.read<String?>('telefono');
+    return uno == null ? const [] : [TelefonoLocal(tipo: TiposTelefono.movil, numero: uno)];
+  }
+
   /// Los borradores anteriores a ADR-024 guardaban un solo fiador en sus propias columnas.
   static List<FiadorLocal> _fiadores(QueryRow r) {
     final json = r.data['fiadores'] as String?;
@@ -113,7 +147,7 @@ class SolicitudLocal {
       accion: r.read<String?>('accion'),
       clienteId: r.read<String?>('cliente_id'),
       cedula: r.read<String>('cedula'),
-      telefono: r.read<String?>('telefono'),
+      telefonos: _telefonos(r),
       tipoIdentificacion: r.read<String?>('tipo_identificacion') ?? 'cedula',
       nombres: r.read<String>('nombres'),
       apellidos: r.read<String>('apellidos'),
@@ -251,6 +285,11 @@ class AlmacenSolicitudes {
     if (!columnas.any((c) => c.read<String>('name') == 'fiadores')) {
       await base.customStatement('ALTER TABLE sol_solicitudes ADD COLUMN fiadores TEXT');
     }
+    // Varios teléfonos (ADR-027): JSON [{tipo, numero}]. telefono queda para leer borradores
+    // anteriores y se vacía al guardar.
+    if (!columnas.any((c) => c.read<String>('name') == 'telefonos')) {
+      await base.customStatement('ALTER TABLE sol_solicitudes ADD COLUMN telefonos TEXT');
+    }
   }
 
   Future<List<SolicitudLocal>> listar() async {
@@ -278,8 +317,9 @@ class AlmacenSolicitudes {
     await base.customInsert(
       '''INSERT INTO sol_solicitudes (id, estado, accion, cliente_id, cedula, nombres, apellidos, fecha_nacimiento,
            monto_solicitado, monto_aprobado, metodo, fiador_cliente_id, fiador_nombre, nota, consentimiento_at,
-           consentimiento_version, motivo, version, creado, actualizado, telefono, tipo_identificacion, fiadores)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           consentimiento_version, motivo, version, creado, actualizado, telefono, tipo_identificacion, fiadores,
+           telefonos)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET estado = excluded.estado, accion = excluded.accion,
            cliente_id = excluded.cliente_id, cedula = excluded.cedula, nombres = excluded.nombres,
            apellidos = excluded.apellidos, fecha_nacimiento = excluded.fecha_nacimiento,
@@ -289,7 +329,7 @@ class AlmacenSolicitudes {
            consentimiento_at = excluded.consentimiento_at, consentimiento_version = excluded.consentimiento_version,
            motivo = excluded.motivo, version = excluded.version, actualizado = excluded.actualizado,
            telefono = excluded.telefono, tipo_identificacion = excluded.tipo_identificacion,
-           fiadores = excluded.fiadores''',
+           fiadores = excluded.fiadores, telefonos = excluded.telefonos''',
       variables: [
         Variable(s.id),
         Variable(s.estado),
@@ -311,9 +351,10 @@ class AlmacenSolicitudes {
         Variable(s.version),
         Variable(s.creado.toUtc().toIso8601String()),
         Variable(ahora),
-        Variable(s.telefono),
+        const Variable<String>(null),
         Variable(s.tipoIdentificacion),
         Variable(jsonEncode([for (final f in s.fiadores) f.aJson()])),
+        Variable(jsonEncode([for (final t in s.telefonos) t.aJson()])),
       ],
     );
   }

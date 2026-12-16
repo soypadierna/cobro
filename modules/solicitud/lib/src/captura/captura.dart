@@ -2,11 +2,9 @@ import 'dart:io';
 
 import 'package:cobro_core/cobro_core.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart';
-import 'package:google_mlkit_document_scanner/google_mlkit_document_scanner.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
@@ -15,6 +13,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../extraccion/extractor.dart';
+import 'camara.dart';
+import 'escaneo.dart';
 import '../preparacion/preparacion.dart';
 
 /// Imagen recién capturada (bytes en memoria; nunca queda en la galería ni en carpetas públicas).
@@ -36,11 +36,10 @@ class Gps {
   final double? precisionM;
 }
 
-/// De dónde salen las imágenes. Android: escáner de documentos de ML Kit (o cámara) y galería.
-/// Windows: solo elegir un archivo.
+/// De dónde salen las imágenes elegidas. La cámara es la propia del escaneo (ADR-026,
+/// [CamaraEnVivo]); aquí solo se dice si el equipo la tiene. Windows: solo elegir archivos.
 abstract class FuenteCaptura {
   bool get puedeUsarCamara;
-  Future<Captura?> tomarFoto();
 
   /// Hasta [maximo] imágenes de la galería o de archivos (vacío si se cancela).
   Future<List<Captura>> elegirImagenes(int maximo);
@@ -100,46 +99,6 @@ class FuenteCapturaAndroid implements FuenteCaptura {
   bool get puedeUsarCamara => true;
 
   @override
-  Future<Captura?> tomarFoto() async {
-    // El escáner de documentos de ML Kit solo existe en Android: en iOS, la cámara del sistema.
-    if (!Platform.isAndroid) return _camaraSimple();
-    try {
-      final escaner = DocumentScanner(
-        options: DocumentScannerOptions(
-          documentFormats: const {DocumentFormat.jpeg},
-          mode: ScannerMode.full,
-          pageLimit: 1,
-          isGalleryImport: false,
-        ),
-      );
-      try {
-        final r = await escaner.scanDocument();
-        final ruta = r.images?.firstOrNull;
-        if (ruta == null) return null;
-        final bytes = await File(ruta).readAsBytes();
-        await _borrar(ruta);
-        return Captura(bytes: bytes, origen: 'camara', capturadoAt: DateTime.now().toUtc());
-      } finally {
-        await escaner.close();
-      }
-    } on PlatformException catch (e) {
-      // El usuario canceló, o el escáner no está disponible: cámara simple.
-      if (e.code.toLowerCase().contains('cancel')) return null;
-      return _camaraSimple();
-    } on MissingPluginException {
-      return _camaraSimple();
-    }
-  }
-
-  Future<Captura?> _camaraSimple() async {
-    final f = await ImagePicker().pickImage(source: ImageSource.camera, requestFullMetadata: false);
-    if (f == null) return null;
-    final bytes = await f.readAsBytes();
-    await _borrar(f.path); // copia temporal en la caché de la app
-    return Captura(bytes: bytes, origen: 'camara', capturadoAt: DateTime.now().toUtc());
-  }
-
-  @override
   Future<List<Captura>> elegirImagenes(int maximo) async =>
       // En Android/iOS son copias en la caché de la app: se borran.
       _leerElegidas(await _elegir(maximo, metadatos: false), maximo, borrar: true);
@@ -148,9 +107,6 @@ class FuenteCapturaAndroid implements FuenteCaptura {
 class FuenteCapturaEscritorio implements FuenteCaptura {
   @override
   bool get puedeUsarCamara => false;
-
-  @override
-  Future<Captura?> tomarFoto() async => null;
 
   @override
   Future<List<Captura>> elegirImagenes(int maximo) async =>
@@ -163,6 +119,12 @@ FuenteCaptura fuenteCapturaPlataforma() =>
 
 /// De dónde salen las imágenes. Las pruebas de integración lo reemplazan (sin diálogo nativo).
 final fuenteCapturaProvider = Provider<FuenteCaptura>((ref) => fuenteCapturaPlataforma());
+
+/// Crea la cámara en vivo de un escaneo (una por escaneo); null sin cámara (Windows). Las pruebas
+/// la reemplazan por una falsa.
+final camaraEnVivoProvider = Provider<CamaraEnVivo? Function()>(
+  (ref) => () => !kIsWeb && Platform.isAndroid ? CamaraAndroid() : null,
+);
 
 class LectorMlKit implements LectorDocumento {
   @override
