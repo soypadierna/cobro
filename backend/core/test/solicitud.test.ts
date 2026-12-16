@@ -156,7 +156,7 @@ describe('módulo solicitud', () => {
       id: uuidv7(),
       tipo_identificacion: 'cedula',
       cedula,
-      telefono: '+573001234567',
+      telefonos: [{ tipo: 'movil', numero: '+573001234567' }],
       nombres: 'Ana María',
       apellidos: 'Pérez Gómez',
       fecha_nacimiento: '1990-05-17',
@@ -322,7 +322,7 @@ describe('módulo solicitud', () => {
     const anaCr = (await login(app, cr.slug, 'ana')).access;
     const dimex = () => `1${String(Math.floor(Math.random() * 1e11)).padStart(11, '0')}`;
     const cedulaCr = () => String(100_000_000 + Math.floor(Math.random() * 8e8));
-    const cr1 = (d: Envio) => ({ ...d, telefono: '+50688887777' });
+    const cr1 = (d: Envio) => ({ ...d, telefonos: [{ tipo: 'movil' as const, numero: '+50688887777' }] });
 
     const okDimex = await enviar(anaCr, cr1(await envioValido(anaCr, dimex(), { tipo_identificacion: 'dimex' }, ['cedula_frente'])));
     expect(okDimex.statusCode).toBe(201);
@@ -342,7 +342,7 @@ describe('módulo solicitud', () => {
   it('Costa Rica: frente y reverso de documentos distintos se rechazan y se auditan sin valores', async () => {
     const anaCr = (await login(app, cr.slug, 'ana')).access;
     const cedulaCr = () => String(100_000_000 + Math.floor(Math.random() * 8e8));
-    const cr1 = (d: Envio) => ({ ...d, telefono: '+50688887777' });
+    const cr1 = (d: Envio) => ({ ...d, telefonos: [{ tipo: 'movil' as const, numero: '+50688887777' }] });
     const pool = poolTenant(cr.slug);
     try {
       coincide = false;
@@ -405,10 +405,13 @@ describe('módulo solicitud', () => {
       [(d) => ({ ...d, documentos: [{ ...d.documentos[0]!, sha256: 'f'.repeat(64) }, d.documentos[1]] }), 'documento_alterado'],
       [(d) => ({ ...d, consentimiento: { ...d.consentimiento, aceptado: false } }), 400],
       [(d) => ({ ...d, consentimiento: undefined }), 400],
-      [{ telefono: '+5730012' }, 400],
-      [{ telefono: '3001234567' }, 400],
-      [{ telefono: '+50612345678' }, 400], // CR: 8 dígitos, pero 1xxx no es una numeración válida
-      [(d) => ({ ...d, telefono: undefined }), 400],
+      [{ telefonos: [{ tipo: 'movil', numero: '+5730012' }] }, 400],
+      [{ telefonos: [{ tipo: 'movil', numero: '3001234567' }] }, 400],
+      [{ telefonos: [{ tipo: 'movil', numero: '+50612345678' }] }, 400], // CR: 8 dígitos, pero 1xxx no es una numeración válida
+      [{ telefonos: [] }, 400],
+      [{ telefonos: [{ tipo: 'fax' as never, numero: '+573001234567' }] }, 400],
+      [(d) => ({ ...d, telefonos: undefined }), 400],
+      [{ telefonos: [{ tipo: 'movil', numero: '+573001234567' }, { tipo: 'casa', numero: '+573001234567' }] }, 'telefono_repetido'],
       [{ cedula: '12345' }, 'cedula_invalida'],
       [{ tipo_identificacion: 'dimex' }, 'identificacion_no_admitida'], // CO no admite DIMEX
       [{ tipo_identificacion: 'pasaporte' as never }, 400],
@@ -440,9 +443,33 @@ describe('módulo solicitud', () => {
     for (const f of docs.rows) expect(Buffer.from(f.gps_cifrado).toString('latin1')).not.toContain('4.6097');
     const c = crearCifradorCampos(cfg().CAMPOS_SECRET, t.slug);
     expect(c.descifrar('solicitudes.cedula', s.rows[0].cedula_cifrada)).toBe(cedula);
-    expect(c.descifrar('solicitudes.telefono', s.rows[0].telefono_cifrado)).toBe('+573001234567');
+    const pool2 = poolTenant(t.slug);
+    const tels = await pool2.query('SELECT tipo, numero_cifrado FROM solicitud_telefonos WHERE solicitud_id = $1', [d.id]);
+    await pool2.end();
+    expect(tels.rows).toHaveLength(1);
+    expect(Buffer.from(tels.rows[0].numero_cifrado).toString('latin1')).not.toContain('3001234567');
+    expect(c.descifrar('solicitudes.telefono', tels.rows[0].numero_cifrado)).toBe('+573001234567');
     // Con la llave de otro cliente no se descifra.
     expect(() => crearCifradorCampos(cfg().CAMPOS_SECRET, otro.slug).descifrar('solicitudes.cedula', s.rows[0].cedula_cifrada)).toThrow();
+  });
+
+  it('varios teléfonos con tipo, en orden; un envío anterior con un solo teléfono se lee como móvil (ADR-027)', async () => {
+    const d = await envioValido(analista, cedulaNueva());
+    const telefonos = [
+      { tipo: 'casa' as const, numero: '+576012345678' },
+      { tipo: 'movil' as const, numero: '+573001234567' },
+      { tipo: 'referencia' as const, numero: '+573109876543' },
+    ];
+    const r = await enviar(analista, { ...d, telefonos });
+    expect(r.statusCode).toBe(201);
+    const det = await app.inject({ method: 'GET', url: `/m/solicitud/solicitudes/${d.id}`, headers: auth(analista) });
+    expect(det.json()).toMatchObject({ telefono: '+576012345678', telefonos });
+
+    const { telefonos: _t, ...sinLista } = await envioValido(analista, cedulaNueva());
+    const anterior = await enviar(analista, { ...sinLista, telefono: '+573001234567' } as never);
+    expect(anterior.statusCode).toBe(201);
+    const det2 = await app.inject({ method: 'GET', url: `/m/solicitud/solicitudes/${sinLista.id}`, headers: auth(analista) });
+    expect(det2.json()).toMatchObject({ telefonos: [{ tipo: 'movil', numero: '+573001234567' }] });
   });
 
   it('ver_propias solo ve las suyas; ver_todas ve todas y la descarga de imágenes queda auditada', async () => {
@@ -567,7 +594,7 @@ describe('SolicitudesContract (módulo solicitud, PostgreSQL)', () => {
             id: uuidv7(),
             tipo_identificacion: 'cedula',
             cedula: String(1_000_000_000 + Math.floor(Math.random() * 8e9)),
-            telefono: '+573001234567',
+            telefonos: [{ tipo: 'movil', numero: '+573001234567' }],
             nombres: 'N',
             apellidos: 'A',
             fecha_nacimiento: '1990-01-01',

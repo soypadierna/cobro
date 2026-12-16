@@ -52,12 +52,14 @@ export class ConfigInvalida extends Error {
 
 /**
  * Declara la config de un módulo. [forma]: un z.object (sin defectos ni refinamientos); [meta]:
- * los metadatos de cada clave (los mismos que la forma, ni una más ni una menos).
+ * los metadatos de cada clave (los mismos que la forma, ni una más ni una menos). [retirados]: claves
+ * que el módulo ya no usa; una config guardada que todavía las traiga se valida sin ellas.
  */
 export function declararConfig<S extends z.ZodRawShape>(
   forma: z.ZodObject<S>,
   meta: { [K in keyof S]: MetaCampoConfig },
   reglas: ReglaConfig<z.infer<z.ZodObject<S>>>[] = [],
+  retirados: readonly string[] = [],
 ): ConfigDeclarada<z.infer<z.ZodObject<S>>> {
   const claves = Object.keys(forma.shape);
   const sobran = Object.keys(meta).filter((k) => !claves.includes(k));
@@ -77,7 +79,11 @@ export function declararConfig<S extends z.ZodRawShape>(
   return {
     campos: meta,
     validar(config) {
-      const r = esquema.safeParse(config);
+      const sinRetirados =
+        retirados.length && typeof config === 'object' && config !== null && !Array.isArray(config)
+          ? Object.fromEntries(Object.entries(config).filter(([k]) => !retirados.includes(k)))
+          : config;
+      const r = esquema.safeParse(sinRetirados);
       if (!r.success) {
         const campos = [...new Set(r.error.issues.map((i) => i.path.join('.') || '(config)'))];
         throw new ConfigInvalida(campos, r.error.issues.map((i) => `${i.path.join('.') || '(config)'} ${i.message}`).join('; '));

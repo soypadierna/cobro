@@ -69,7 +69,6 @@ interface FilaSolicitud {
   nombres: string;
   apellidos: string;
   fecha_nacimiento_cifrada: Buffer;
-  telefono_cifrado: Buffer | null;
   tipo_identificacion: TipoIdentificacion;
   monto_solicitado: string;
   monto_aprobado: string | null;
@@ -83,7 +82,7 @@ interface FilaSolicitud {
 }
 
 const COLUMNAS = `id, estado, cliente_id, cedula_cifrada, nombres, apellidos, fecha_nacimiento_cifrada,
-  telefono_cifrado, tipo_identificacion, monto_solicitado, monto_aprobado, metodo, nota, motivo, creado_por, version, creado, actualizado`;
+  tipo_identificacion, monto_solicitado, monto_aprobado, metodo, nota, motivo, creado_por, version, creado, actualizado`;
 
 function resumen(f: FilaSolicitud): ResumenSolicitud {
   return {
@@ -239,6 +238,9 @@ export function crearServicio(
     if (d.fiadores.length > cfg.max_fiadores) {
       return new ErrorValidacion('demasiados_fiadores', `Se admiten como máximo ${cfg.max_fiadores} fiadores`);
     }
+    if (new Set(d.telefonos.map((t) => t.numero)).size !== d.telefonos.length) {
+      return new ErrorValidacion('telefono_repetido', 'Un teléfono está repetido');
+    }
     if (new Set(d.fiadores).size !== d.fiadores.length) {
       return new ErrorValidacion('fiador_repetido', 'Un fiador está repetido');
     }
@@ -324,9 +326,9 @@ export function crearServicio(
     const r = await conUnico(() =>
       db.query<FilaSolicitud>(
         `INSERT INTO solicitudes (id, estado, cliente_id, cedula_cifrada, cedula_hmac, nombres, apellidos,
-           fecha_nacimiento_cifrada, telefono_cifrado, tipo_identificacion, monto_solicitado, metodo,
+           fecha_nacimiento_cifrada, tipo_identificacion, monto_solicitado, metodo,
            nota, motivo, consentimiento_at, consentimiento_version, creado_por, dispositivo_id)
-         VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+         VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
          RETURNING ${COLUMNAS}`,
         [
           d.id,
@@ -336,7 +338,6 @@ export function crearServicio(
           d.nombres,
           d.apellidos,
           campos.cifrar('solicitudes.fecha_nacimiento', d.fecha_nacimiento),
-          campos.cifrar('solicitudes.telefono', d.telefono),
           d.tipo_identificacion,
           d.monto_solicitado,
           d.metodo,
@@ -350,7 +351,23 @@ export function crearServicio(
       ),
     );
     await guardarFiadores(db, d.id, d.fiadores);
+    await guardarTelefonos(db, campos, d.id, d.telefonos);
     return r.rows[0]!;
+  }
+
+  /** Teléfonos en orden (ADR-027), cifrados con el contexto de la columna que reemplazan. */
+  async function guardarTelefonos(
+    db: Tx,
+    campos: Awaited<ReturnType<ModuleContext['campos']>>,
+    solicitudId: string,
+    telefonos: Envio['telefonos'],
+  ): Promise<void> {
+    await db.query('DELETE FROM solicitud_telefonos WHERE solicitud_id = $1', [solicitudId]);
+    await db.query(
+      `INSERT INTO solicitud_telefonos (solicitud_id, tipo, numero_cifrado, orden)
+       SELECT $1, t.tipo, t.numero, t.orden FROM unnest($2::text[], $3::bytea[]) WITH ORDINALITY AS t(tipo, numero, orden)`,
+      [solicitudId, telefonos.map((t) => t.tipo), telefonos.map((t) => campos.cifrar('solicitudes.telefono', t.numero))],
+    );
   }
 
   async function guardarFiadores(db: Tx, solicitudId: string, fiadores: string[]): Promise<void> {
@@ -406,12 +423,18 @@ export function crearServicio(
         'SELECT cliente_id FROM solicitud_fiadores WHERE solicitud_id = $1 ORDER BY orden',
         [id],
       );
+      const tels = await tx.query<{ tipo: string; numero_cifrado: Buffer }>(
+        'SELECT tipo, numero_cifrado FROM solicitud_telefonos WHERE solicitud_id = $1 ORDER BY orden',
+        [id],
+      );
+      const telefonos = tels.rows.map((t) => ({ tipo: t.tipo, numero: campos.descifrar('solicitudes.telefono', t.numero_cifrado) }));
       const detalle: DetalleSolicitud = {
         ...resumen(f),
         clienteId: f.cliente_id,
         cedula: campos.descifrar('solicitudes.cedula', f.cedula_cifrada),
         fechaNacimiento: campos.descifrar('solicitudes.fecha_nacimiento', f.fecha_nacimiento_cifrada),
-        telefono: f.telefono_cifrado === null ? null : campos.descifrar('solicitudes.telefono', f.telefono_cifrado),
+        telefono: telefonos[0]?.numero ?? null,
+        telefonos,
         tipoIdentificacion: f.tipo_identificacion,
         metodo: f.metodo,
         fiadores: fiadores.rows.map((x) => x.cliente_id),
@@ -527,9 +550,9 @@ export function crearServicio(
       const r = await conUnico(() =>
         db.query<FilaSolicitud>(
           `UPDATE solicitudes SET estado = 'enviada', cliente_id = NULL, cedula_cifrada = $2, cedula_hmac = $3,
-             nombres = $4, apellidos = $5, fecha_nacimiento_cifrada = $6, telefono_cifrado = $7, monto_solicitado = $8,
-             metodo = $9, nota = $10, motivo = NULL, consentimiento_at = $11,
-             consentimiento_version = $12, dispositivo_id = $13, tipo_identificacion = $14, version = version + 1,
+             nombres = $4, apellidos = $5, fecha_nacimiento_cifrada = $6, monto_solicitado = $7,
+             metodo = $8, nota = $9, motivo = NULL, consentimiento_at = $10,
+             consentimiento_version = $11, dispositivo_id = $12, tipo_identificacion = $13, version = version + 1,
              actualizado = now()
            WHERE id = $1 RETURNING ${COLUMNAS}`,
           [
@@ -539,7 +562,6 @@ export function crearServicio(
             d.nombres,
             d.apellidos,
             campos.cifrar('solicitudes.fecha_nacimiento', d.fecha_nacimiento),
-            campos.cifrar('solicitudes.telefono', d.telefono),
             d.monto_solicitado,
             d.metodo,
             d.nota,
@@ -551,6 +573,7 @@ export function crearServicio(
         ),
       );
       await guardarFiadores(db, id, d.fiadores);
+      await guardarTelefonos(db, campos, id, d.telefonos);
       await db.query('DELETE FROM solicitud_documentos WHERE solicitud_id = $1', [id]);
       await insertarDocumentos(db, id, validos);
       await evento(db, id, f.estado, 'enviada', { monto: d.monto_solicitado });

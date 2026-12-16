@@ -35,18 +35,34 @@ function fiadoresDeEnvioAnterior(v: unknown): unknown {
   return { ...resto, fiadores: id === null || id === undefined ? [] : [id] };
 }
 
+/** Tipos de teléfono (ADR-027). */
+export const tipoTelefono = z.enum(['movil', 'casa', 'trabajo', 'referencia', 'otro']);
+
+/** E.164 (p. ej. +50660000000), válido según los metadatos de libphonenumber para su país. */
+const numeroTelefono = z
+  .string()
+  .regex(/^\+[1-9]\d{6,14}$/)
+  .refine((t) => isValidPhoneNumber(t), 'teléfono inválido');
+
+/**
+ * Las apps anteriores a ADR-027 mandaban un solo `telefono`; lo que siga en su outbox se lee como
+ * `telefonos` de uno (móvil).
+ */
+function telefonosDeEnvioAnterior(v: unknown): unknown {
+  if (typeof v !== 'object' || v === null || 'telefonos' in v || !('telefono' in v)) return v;
+  const { telefono, ...resto } = v as Record<string, unknown>;
+  return { ...resto, telefonos: [{ tipo: 'movil', numero: telefono }] };
+}
+
 /** Lo que la app envía al crear (o corregir) una solicitud, en línea o por /sync/push. */
-export const esquemaEnvio = z.preprocess(fiadoresDeEnvioAnterior, z.object({
+export const esquemaEnvio = z.preprocess((v) => telefonosDeEnvioAnterior(fiadoresDeEnvioAnterior(v)), z.object({
   id: z.uuid({ version: 'v7' }),
   /** Tipo de identificación del solicitante (ADR-019): define las imágenes requeridas. */
   tipo_identificacion: tipoIdentificacion,
   // Solo clientes nuevos (ADR-018): no hay cliente_id; si la cédula ya es cliente se rechaza.
   cedula: esquemaCedula,
-  /** E.164 (p. ej. +50660000000), válido según los metadatos de libphonenumber. */
-  telefono: z
-    .string()
-    .regex(/^\+[1-9]\d{6,14}$/)
-    .refine((t) => isValidPhoneNumber(t), 'teléfono inválido'),
+  /** Al menos uno; el primero es el principal (ADR-027). */
+  telefonos: z.array(z.object({ tipo: tipoTelefono, numero: numeroTelefono })).min(1).max(10),
   nombres: z.string().trim().min(1).max(80),
   apellidos: z.string().trim().min(1).max(80),
   fecha_nacimiento: z.iso.date(),

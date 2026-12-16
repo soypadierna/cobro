@@ -93,6 +93,10 @@ describe('config declarativa por módulo (ADR-022)', () => {
     });
     expect(d.validar({})).toEqual({ a: 3 });
     expect(() => d.validar({ a: 1, x: 1 })).toThrow();
+    // Una clave retirada se ignora en lo guardado; las demás desconocidas siguen fallando.
+    const r = declararConfig(z.object({ a: z.number() }), { a: { etiqueta: 'A', descripcion: '', control: 'numero', editor: 'jefe' } }, [], ['viejo']);
+    expect(r.validar({ a: 1, viejo: ['x'] })).toEqual({ a: 1 });
+    expect(() => r.validar({ a: 1, x: 1 })).toThrow();
   });
 
   it('GET /config/modulos: valores, metadatos y qué puede editar cada uno', async () => {

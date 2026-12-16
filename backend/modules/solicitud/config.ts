@@ -25,7 +25,6 @@ const forma = z.object({
   pais_documento: z.enum(['CO', 'CR']),
   pais_telefono: z.enum(['CO', 'CR']),
   max_fiadores: z.number().int().min(0).max(5),
-  notas_rapidas: z.array(z.string().trim().min(1).max(60)).max(12),
   consentimiento_version: z.string().regex(/^[\w.\-]{1,40}$/),
   consentimiento_texto: z.string().trim().min(20).max(1000),
 });
@@ -91,13 +90,6 @@ const META = {
     editor: 'jefe',
     defecto: 2,
   },
-  notas_rapidas: {
-    etiqueta: 'Frases rápidas de la nota',
-    descripcion: 'Frases que el analista agrega a la nota con un toque.',
-    control: 'lista',
-    editor: 'jefe',
-    defecto: ['Negocio propio', 'Referido', 'Cliente de la ruta'],
-  },
   consentimiento_version: {
     etiqueta: 'Versión del consentimiento',
     descripcion: 'Se guarda con cada solicitud. Cámbiala siempre que cambie el texto.',
@@ -130,7 +122,8 @@ export const configDeclarada = declararConfig(forma, META, [
     c.documentos_opcionales.some((d) => documentosIdentificacion(c).includes(d))
       ? { campo: 'documentos_opcionales', mensaje: 'un tipo no puede ser de identificación y opcional a la vez' }
       : null,
-]);
+  // Las frases rápidas de la nota se quitaron con el modal de nota (ADR-026).
+], ['notas_rapidas']);
 
 /** Todas las imágenes de identificación de la config (de cualquier tipo). */
 export function documentosIdentificacion(c: { identificaciones: Partial<Record<TipoIdentificacion, string[]>> }): string[] {
