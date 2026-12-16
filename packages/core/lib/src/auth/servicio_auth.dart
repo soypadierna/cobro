@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -181,6 +182,25 @@ class ServicioAuth implements FuenteTokens {
   Future<void> _guardarTokens(Map<String, dynamic> r) async {
     _access = r['access_token'] as String;
     await secretos.escribir(ClavesSecretas.refreshToken, r['refresh_token'] as String);
+  }
+
+  /// Vuelve a leer la config de los módulos (después de cada sync): el jefe pudo cambiarla.
+  /// Sin conexión o con error, queda la que había.
+  Future<void> actualizarConfig() async {
+    final s = sesion;
+    if (s == null) return;
+    final Map<String, dynamic> r;
+    try {
+      r = await api.get('/config/modulos');
+    } on ErrorConexion {
+      return;
+    } on ErrorApi {
+      return;
+    }
+    final nueva = Sesion.configDesdeDeclarada(r, s.configModulos);
+    // Solo si cambió: una sesión nueva reconstruye lo que depende de ella.
+    if (jsonEncode(nueva) == jsonEncode(s.configModulos) || sesion != s) return;
+    estado.value = ConSesion(s.conConfig(nueva));
   }
 
   Future<void> _cargarSesion() async {

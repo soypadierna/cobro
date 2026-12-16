@@ -7,17 +7,22 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'src/pantallas/detalle_solicitud.dart';
+import 'src/pantallas/inicio_solicitud.dart';
 import 'src/pantallas/mis_solicitudes.dart';
 import 'src/pantallas/nueva_solicitud.dart';
 import 'src/servicio.dart';
 import 'src/textos.dart';
 
 export 'src/almacen.dart';
-export 'src/captura/captura.dart' show Captura, FuenteCaptura, LectorDocumento, fuenteCapturaProvider;
+export 'src/captura/captura.dart'
+    show Captura, FuenteCaptura, LectorDocumento, PasoLectura, fuenteCapturaProvider, lecturaDesdeJson, lectorDocumentoProvider,
+        lectorPlataforma, preparadorDocumentoProvider, preparadorPlataforma, puntajeTextoMlKit;
 export 'src/captura/imagen.dart';
 export 'src/extraccion/extractor.dart';
 export 'src/formato.dart';
+export 'src/pantallas/inicio_solicitud.dart' show EntradaNuevaSolicitud, EtapaImagen, ImagenDocumento, PantallaInicioSolicitud, SesionCaptura, mostrarInicioSolicitud;
 export 'src/pantallas/nueva_solicitud.dart' show PantallaNuevaSolicitud;
+export 'src/preparacion/preparacion.dart';
 export 'src/servicio.dart';
 export 'src/telefono.dart';
 
@@ -50,9 +55,17 @@ class SolicitudModule implements AppModule {
           path: ruta,
           builder: (_, _) => const PantallaMisSolicitudes(),
           routes: [
+            // Sin sesión: la pantalla de inicio (8). Con la sesión (las imágenes ya preparadas y
+            // leídas) el paso 1, que reemplaza al inicio y entra con fundido.
             GoRoute(
               path: 'nueva',
-              pageBuilder: (_, s) => CobroPaginaHoja<bool>(key: s.pageKey, child: const PantallaNuevaSolicitud()),
+              pageBuilder: (c, s) => s.extra is SesionCaptura
+                  ? cobroPaginaFundido(
+                      key: s.pageKey,
+                      efectos: c.tokens.efectos,
+                      child: PantallaNuevaSolicitud(sesion: s.extra! as SesionCaptura),
+                    )
+                  : MaterialPage(key: s.pageKey, child: const EntradaNuevaSolicitud(ruta: '$ruta/nueva')),
             ),
             GoRoute(
               path: ':id',
@@ -60,10 +73,7 @@ class SolicitudModule implements AppModule {
               routes: [
                 GoRoute(
                   path: 'corregir',
-                  pageBuilder: (_, s) => CobroPaginaHoja<bool>(
-                    key: s.pageKey,
-                    child: PantallaNuevaSolicitud(solicitudId: s.pathParameters['id']),
-                  ),
+                  builder: (_, s) => PantallaNuevaSolicitud(solicitudId: s.pathParameters['id']),
                 ),
               ],
             ),

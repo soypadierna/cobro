@@ -58,7 +58,7 @@ export interface InfoTenant {
   /** Módulos habilitados con supportsOffline = true. */
   modulosOffline: Set<string>;
   modulos: string[];
-  /** tenant_modules.config de cada módulo habilitado (desde clients/<slug>.yaml). */
+  /** Semilla de la config de cada módulo (tenant_modules.config, del yaml). La efectiva: ResolverConfig. */
   configModulos: Record<string, Record<string, unknown>>;
   moneda: { codigo: string; decimales: number };
 }

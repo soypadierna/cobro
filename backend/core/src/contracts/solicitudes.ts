@@ -62,7 +62,8 @@ export interface DetalleSolicitud extends ResumenSolicitud {
   /** 'cedula' | 'dimex' (ADR-019). */
   tipoIdentificacion: string;
   metodo: string;
-  fiadorClienteId: string | null;
+  /** Ids de los clientes fiadores, en orden (ADR-024). */
+  fiadores: string[];
   nota: string | null;
   /** Motivo de la última devolución o rechazo, si aplica. */
   motivo: string | null;

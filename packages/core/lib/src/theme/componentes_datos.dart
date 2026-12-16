@@ -25,7 +25,7 @@ InputDecoration decoracionSinCaja({String? pista, TextStyle? estiloPista}) => In
 );
 
 /// Forma dibujada con trazo (ícono de línea con el grosor exacto del diseño).
-enum CobroForma { cruz, mas, chevronDerecha, chevronAbajo, chevronArriba }
+enum CobroForma { cruz, mas, chevronDerecha, chevronIzquierda, chevronAbajo, chevronArriba, check, camara, imagen }
 
 /// Ícono de trazo en una caja de 24 unidades, escalado a [tamano]. [trazo] va en unidades de la
 /// caja (como `stroke-width` de un SVG de 24×24).
@@ -79,6 +79,16 @@ class _PintorTrazo extends CustomPainter {
           ..moveTo(9, 6)
           ..lineTo(15, 12)
           ..lineTo(9, 18);
+      case CobroForma.chevronIzquierda:
+        camino
+          ..moveTo(15, 6)
+          ..lineTo(9, 12)
+          ..lineTo(15, 18);
+      case CobroForma.check:
+        camino
+          ..moveTo(5, 12.5)
+          ..lineTo(10, 17.5)
+          ..lineTo(19, 7);
       case CobroForma.chevronAbajo:
         camino
           ..moveTo(6, 9)
@@ -89,6 +99,32 @@ class _PintorTrazo extends CustomPainter {
           ..moveTo(6, 15)
           ..lineTo(12, 9)
           ..lineTo(18, 15);
+      case CobroForma.camara:
+        // Cuerpo con la joroba del visor y el lente.
+        camino
+          ..moveTo(9.5, 4)
+          ..lineTo(14.5, 4)
+          ..lineTo(17, 7)
+          ..lineTo(20, 7)
+          ..arcToPoint(const Offset(22, 9), radius: const Radius.circular(2))
+          ..lineTo(22, 18)
+          ..arcToPoint(const Offset(20, 20), radius: const Radius.circular(2))
+          ..lineTo(4, 20)
+          ..arcToPoint(const Offset(2, 18), radius: const Radius.circular(2))
+          ..lineTo(2, 9)
+          ..arcToPoint(const Offset(4, 7), radius: const Radius.circular(2))
+          ..lineTo(7, 7)
+          ..close()
+          ..addOval(Rect.fromCircle(center: const Offset(12, 13), radius: 3));
+      case CobroForma.imagen:
+        // Marco, sol y montaña.
+        camino
+          ..addRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(3, 3, 18, 18), const Radius.circular(2)))
+          ..addOval(Rect.fromCircle(center: const Offset(9, 9), radius: 2))
+          ..moveTo(21, 15)
+          ..lineTo(17.9, 11.9)
+          ..arcToPoint(const Offset(15.1, 11.9), radius: const Radius.circular(2), clockwise: false)
+          ..lineTo(6, 21);
     }
     canvas.drawPath(camino, p);
   }
@@ -126,7 +162,7 @@ class CobroBotonCircular extends StatelessWidget {
       child: Tooltip(
         message: etiqueta,
         child: Material(
-          color: fondo ? c.superficie : Colors.transparent,
+          color: fondo ? c.contenedor : Colors.transparent,
           shape: const CircleBorder(),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -178,7 +214,7 @@ class CobroZonaCarga extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = t.colores;
-    final decoracion = BoxDecoration(color: c.superficie, borderRadius: t.radios.bordeTarjeta);
+    final decoracion = BoxDecoration(color: c.contenedor, borderRadius: t.radios.bordeTarjeta);
     if (elementos.isEmpty) {
       final forma = RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(t.radios.botonCarga));
       return Container(
@@ -333,6 +369,7 @@ class CobroMiniaturaCarga extends StatelessWidget {
     required this.etiquetaQuitar,
     this.alQuitar,
     this.alTocar,
+    this.marcada = false,
   });
 
   static const double lado = 92;
@@ -346,84 +383,95 @@ class CobroMiniaturaCarga extends StatelessWidget {
   final VoidCallback? alQuitar;
   final VoidCallback? alTocar;
 
+  /// Borde de error: la imagen no sirve (p. ej. lado repetido o de otro documento).
+  final bool marcada;
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = t.colores;
     return SizedBox.square(
       dimension: lado,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(t.radios.miniatura),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            ColoredBox(color: c.avatarFondo),
-            FittedBox(fit: BoxFit.cover, clipBehavior: Clip.hardEdge, child: imagen),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: _altoVelo,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.bottomCenter,
-                    end: Alignment.topCenter,
-                    colors: [c.velo, c.velo.withValues(alpha: 0)],
+      child: Container(
+        foregroundDecoration: marcada
+            ? BoxDecoration(
+                border: Border.all(color: c.error, width: 2.5),
+                borderRadius: BorderRadius.circular(t.radios.miniatura),
+              )
+            : null,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(t.radios.miniatura),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ColoredBox(color: c.avatarFondo),
+              FittedBox(fit: BoxFit.cover, clipBehavior: Clip.hardEdge, child: imagen),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: _altoVelo,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      colors: [c.velo, c.velo.withValues(alpha: 0)],
+                    ),
                   ),
                 ),
               ),
-            ),
-            Positioned(
-              left: t.espacios.sm,
-              right: t.espacios.s,
-              bottom: t.espacios.s,
-              child: Text(
-                etiqueta,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.tipografia.pequena.copyWith(color: c.sobrePrimario, fontWeight: FontWeight.w700),
-              ),
-            ),
-            Positioned.fill(
-              child: Material(
-                type: MaterialType.transparency,
-                child: InkWell(onTap: alTocar),
-              ),
-            ),
-            if (alQuitar != null)
               Positioned(
-                top: 6,
-                right: 6,
-                child: Semantics(
-                  container: true,
-                  button: true,
-                  label: etiquetaQuitar,
-                  excludeSemantics: true,
-                  child: Tooltip(
-                    message: etiquetaQuitar,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        boxShadow: [BoxShadow(color: c.sombra, blurRadius: 3, offset: const Offset(0, 1))],
-                      ),
-                      child: Material(
-                        color: c.fondo,
-                        shape: const CircleBorder(),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: alQuitar,
-                          child: SizedBox.square(
-                            dimension: _ladoQuitar,
-                            child: Center(child: CobroTrazo(CobroForma.cruz, tamano: 12, trazo: 3, color: c.texto)),
+                left: t.espacios.sm,
+                right: t.espacios.s,
+                bottom: t.espacios.s,
+                child: Text(
+                  etiqueta,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.tipografia.pequena.copyWith(color: c.sobrePrimario, fontWeight: FontWeight.w700),
+                ),
+              ),
+              Positioned.fill(
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(onTap: alTocar),
+                ),
+              ),
+              if (alQuitar != null)
+                Positioned(
+                  top: 6,
+                  right: 6,
+                  child: Semantics(
+                    container: true,
+                    button: true,
+                    label: etiquetaQuitar,
+                    excludeSemantics: true,
+                    child: Tooltip(
+                      message: etiquetaQuitar,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          boxShadow: [BoxShadow(color: c.sombra, blurRadius: 3, offset: const Offset(0, 1))],
+                        ),
+                        child: Material(
+                          color: c.fondo,
+                          shape: const CircleBorder(),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: alQuitar,
+                            child: SizedBox.square(
+                              dimension: _ladoQuitar,
+                              child: Center(child: CobroTrazo(CobroForma.cruz, tamano: 12, trazo: 3, color: c.texto)),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -492,11 +540,12 @@ class _Punto extends StatelessWidget {
 
 /// Avatar circular (52) con una foto o, si no hay, un ícono de persona gris.
 class CobroAvatar extends StatelessWidget {
-  const CobroAvatar({super.key, this.imagen});
+  const CobroAvatar({super.key, this.imagen, this.lado = ladoBase});
 
-  static const double lado = 52;
+  static const double ladoBase = 52;
 
   final ImageProvider? imagen;
+  final double lado;
 
   @override
   Widget build(BuildContext context) {
@@ -506,9 +555,16 @@ class CobroAvatar extends StatelessWidget {
         width: lado,
         height: lado,
         clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(color: c.avatarFondo, shape: BoxShape.circle),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [c.avatarFondo, c.avatarDegradado],
+          ),
+        ),
         child: imagen == null
-            ? Icon(Icons.person_rounded, size: 34, color: c.avatarIcono)
+            ? Icon(Icons.person_rounded, size: lado * 0.67, color: c.avatarIcono)
             : Image(image: imagen!, fit: BoxFit.cover, gaplessPlayback: true),
       ),
     );
@@ -548,14 +604,15 @@ class CobroTextoDesvanecido extends StatelessWidget {
 
 /// Contenedor con los datos de una persona: avatar, nombre (una línea, se desvanece si no cabe),
 /// un detalle (p. ej. la cédula) y un botón para plegar/desplegar [hijos].
+/// Sin [alAlternar] es un encabezado fijo, solo lectura (sin botón ni [hijos]).
 class CobroTarjetaPersona extends StatelessWidget {
   const CobroTarjetaPersona({
     super.key,
     required this.nombre,
-    required this.desplegado,
-    required this.alAlternar,
-    required this.etiquetaDesplegar,
-    required this.etiquetaPlegar,
+    this.desplegado = false,
+    this.alAlternar,
+    this.etiquetaDesplegar = '',
+    this.etiquetaPlegar = '',
     this.nombreVacio = false,
     this.detalle,
     this.avatar,
@@ -569,7 +626,7 @@ class CobroTarjetaPersona extends StatelessWidget {
   final String? detalle;
   final ImageProvider? avatar;
   final bool desplegado;
-  final VoidCallback alAlternar;
+  final VoidCallback? alAlternar;
   final String etiquetaDesplegar;
   final String etiquetaPlegar;
   final List<Widget> hijos;
@@ -580,7 +637,7 @@ class CobroTarjetaPersona extends StatelessWidget {
     final c = t.colores;
     return Container(
       padding: EdgeInsets.all(t.espacios.m),
-      decoration: BoxDecoration(color: c.superficie, borderRadius: t.radios.bordeTarjeta),
+      decoration: BoxDecoration(color: c.contenedor, borderRadius: t.radios.bordeTarjeta),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -606,16 +663,18 @@ class CobroTarjetaPersona extends StatelessWidget {
                   ],
                 ),
               ),
-              SizedBox(width: t.espacios.s),
-              CobroBotonCircular(
-                forma: desplegado ? CobroForma.chevronArriba : CobroForma.chevronAbajo,
-                etiqueta: desplegado ? etiquetaPlegar : etiquetaDesplegar,
-                alPresionar: alAlternar,
-                fondo: false,
-              ),
+              if (alAlternar != null) ...[
+                SizedBox(width: t.espacios.s),
+                CobroBotonCircular(
+                  forma: desplegado ? CobroForma.chevronArriba : CobroForma.chevronAbajo,
+                  etiqueta: desplegado ? etiquetaPlegar : etiquetaDesplegar,
+                  alPresionar: alAlternar,
+                  fondo: false,
+                ),
+              ],
             ],
           ),
-          if (desplegado)
+          if (desplegado && alAlternar != null)
             for (final h in hijos) ...[SizedBox(height: t.espacios.sm), h],
         ],
       ),
@@ -641,7 +700,7 @@ class CobroGrupoCampos extends StatelessWidget {
             if (i > 0)
               Padding(
                 padding: const EdgeInsets.only(left: CobroCampoEnLinea.sangria),
-                child: SizedBox(height: 1, child: ColoredBox(color: t.colores.linea)),
+                child: SizedBox(height: 1, child: ColoredBox(color: t.colores.separador)),
               ),
             hijos[i],
           ],
@@ -678,13 +737,16 @@ class CobroCajaCampo extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = t.colores;
+    // TODO(diseño): el campo con etiqueta arriba (login) no tiene diseño propio en el sistema
+    // visual; toma la geometría de un grupo (radio 26, 8 más adentro que el margen).
     final caja = Container(
       clipBehavior: Clip.antiAlias,
+      margin: EdgeInsets.symmetric(horizontal: t.espacios.grupo),
       decoration: BoxDecoration(
-        color: dudoso ? c.avisoFondo : (fondo ?? c.superficie),
-        borderRadius: BorderRadius.circular(radio ?? t.radios.bloque),
+        color: dudoso ? c.avisoFondo : (fondo ?? c.contenedor),
+        borderRadius: BorderRadius.circular(radio ?? t.radios.grupo),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: sangria, vertical: _vertical),
+      padding: EdgeInsets.symmetric(horizontal: t.espacios.fila, vertical: _vertical),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -800,7 +862,7 @@ class CobroFilaChip extends StatelessWidget {
     final chip = Container(
       padding: compacta ? const EdgeInsets.fromLTRB(14, 8, 10, 8) : const EdgeInsets.fromLTRB(18, 10, 14, 10),
       decoration: BoxDecoration(
-        color: dudoso ? c.avisoFondo : (compacta ? c.fondo : c.superficie),
+        color: dudoso ? c.avisoFondo : (compacta ? c.fondo : c.contenedor),
         borderRadius: t.radios.pildora,
       ),
       child: Row(
@@ -862,14 +924,15 @@ class CobroFilaChip extends StatelessWidget {
 /// Bandera de un país dentro de un círculo (24). Assets SVG locales de cobro_core
 /// (flag-icons, MIT): nunca emojis ni descargas.
 class CobroBandera extends StatelessWidget {
-  const CobroBandera(this.pais, {super.key});
+  const CobroBandera(this.pais, {super.key, this.lado = ladoBase});
 
-  static const double lado = 24;
+  static const double ladoBase = 24;
 
   /// Países con bandera empaquetada (ISO 3166-1 alfa-2).
   static const Set<String> disponibles = {'CO', 'CR'};
 
   final String pais;
+  final double lado;
 
   @override
   Widget build(BuildContext context) {
@@ -882,7 +945,7 @@ class CobroBandera extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         foregroundDecoration: BoxDecoration(
           shape: BoxShape.circle,
-          border: Border.all(color: c.linea),
+          border: Border.all(color: c.separador),
         ),
         decoration: BoxDecoration(shape: BoxShape.circle, color: c.avatarFondo),
         child: disponibles.contains(codigo)
@@ -947,7 +1010,9 @@ class CobroCampoTelefono extends StatelessWidget {
                   borderRadius: t.radios.bordeS,
                   child: Container(
                     padding: EdgeInsets.only(right: t.espacios.sm),
-                    decoration: BoxDecoration(border: Border(right: BorderSide(color: c.lineaCampo))),
+                    decoration: BoxDecoration(
+                      border: Border(right: BorderSide(color: c.lineaCampo)),
+                    ),
                     child: Row(
                       children: [
                         CobroBandera(pais),

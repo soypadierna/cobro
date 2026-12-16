@@ -71,7 +71,8 @@ export function leerCliente(
 
   const modulos: ModuloTenant[] = elegidos.map((m) => {
     const cruda = y.modulos[m.id]?.config ?? {};
-    const validar = backends[m.id]?.validarConfig;
+    const b = backends[m.id];
+    const validar = b?.config ? (c: unknown) => b.config!.validar(c) : b?.validarConfig;
     let config: Record<string, unknown> = cruda;
     if (validar) {
       try {

@@ -41,8 +41,7 @@ class _PantallaClientesState extends ConsumerState<PantallaClientes> {
     final t = context.tokens;
     final cliente = _cliente;
     final estado = _estado;
-    return CobroScaffoldModal(
-      volver: true,
+    return CobroPantalla(
       titulo: TextosClientes.titulo,
       subtitulo: TextosClientes.ayuda,
       hijos: [
@@ -57,6 +56,7 @@ class _PantallaClientesState extends ConsumerState<PantallaClientes> {
         CobroBotonPrincipal(key: const Key('clientes.buscar'), etiqueta: TextosClientes.buscar, alPresionar: _buscar),
         SizedBox(height: t.espacios.l),
         if (_buscado && cliente == null) const CobroMensaje(texto: TextosClientes.noEncontrado, tono: CobroTono.neutro),
+        // TODO(diseño): la ficha del cliente del mock no tiene diseño propio (tarjeta con etiquetas).
         if (cliente != null && estado != null)
           Card(
             child: Padding(

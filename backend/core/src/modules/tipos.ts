@@ -6,6 +6,7 @@ import type { ServicioArchivos } from '../archivos/servicio.js';
 import type { CambioSync, ManejadorSync } from '../sync/tipos.js';
 import type { RegistroLectura } from '../auditoria/lecturas.js';
 import type { ContratosBackend, NombreContrato } from '../contracts/index.js';
+import type { ConfigDeclarada } from './config_declarada.js';
 
 /** Metadatos de un módulo (de su module.yaml), embebidos por el build tool. */
 export interface ModuloCatalogo {
@@ -34,6 +35,11 @@ export interface ModuloBackend {
    * Devuelve la config normalizada o lanza un Error con un mensaje claro.
    */
   validarConfig?(config: unknown): Record<string, unknown>;
+  /**
+   * Config declarativa (ADR-022): tipos, defectos y metadatos de UI. Si está, el core la usa para
+   * validar, para GET /config/modulos y para PUT /config/modulos/:id.
+   */
+  config?: ConfigDeclarada;
 }
 
 /** Acceso a la base del cliente dentro de una petición autenticada. */

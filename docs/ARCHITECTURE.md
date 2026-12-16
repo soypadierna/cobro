@@ -35,13 +35,26 @@ docs/                   este documento, CONTRACTS.md, DECISIONS.md, modules/_TEM
 1. **Un módulo nunca importa a otro módulo.** Solo importa `cobro_core` y se comunica por contratos (`docs/CONTRACTS.md`).
 2. **Un módulo se puede borrar** (su carpeta y su línea en `clients/<slug>.yaml`). Tras regenerar, la app compila y corre. Si otro módulo dependía de él, el build tool falla con un mensaje claro. En runtime, `RegistroModulos` muestra una pantalla de error y nunca crashea.
 3. **Cero secretos en el código.** Todo va en `infra/.env` (plantilla: `infra/.env.example`).
-4. **Cero colores, tamaños o tipografías literales en los módulos.** Todo sale de `context.tokens` (`CobroTokens`: colores, espacios, radios, tipografía, medidas) y de los componentes compartidos del core (`CobroScaffoldModal`, `CobroSegmentado`, `CobroZonaCarga`, `CobroCampo`, `CobroFilaNavegable`, `CobroFilaOpcion`, `CobroBotonPrincipal`, entre otros). El sistema visual (ADR-017) vive solo en `packages/core/lib/src/theme/`; la fuente Figtree va empaquetada en `packages/core/assets/fonts`. `tools/test/estilo_test.dart` falla si la app o un módulo usa un color o tamaño literal.
+4. **Cero colores, tamaños o tipografías literales en los módulos.** Todo sale de `context.tokens` (`CobroTokens`: colores, espacios, radios, tipografía, medidas) y de los componentes compartidos del core (`CobroPantalla`, `CobroEncabezado`, `CobroGrupo`, `CobroFilaAccion`, `CobroTextoAyuda`, `CobroSegmentado`, `CobroZonaCarga`, `CobroCampo`, `CobroFilaNavegable`, `CobroFilaOpcion`, `CobroBotonPrincipal`, entre otros). El sistema visual (ADR-017, ADR-025) vive solo en `packages/core/lib/src/theme/`; la fuente Figtree va empaquetada en `packages/core/assets/fonts`. `tools/test/estilo_test.dart` falla si la app o un módulo usa un color o tamaño literal, o abre un modal sin `CobroModal` / `CobroHoja` (ADR-020).
 5. **Textos de la UI en español y centralizados:** `TextosCore` y una clase `Textos<Modulo>` por módulo.
 6. **Nada sensible en logs, URLs ni query strings:**
    - La API registra solo método, ruta sin query y status.
    - Caddy omite query y cabeceras.
    - Las credenciales y los refresh tokens van en el cuerpo.
 7. **`flutter analyze` sin avisos y `tsc --strict` sin errores.**
+
+### Sistema visual (ADR-025)
+
+- **Modo claro y oscuro.** `construirTemaCobro(brillo:)` arma los dos temas con `coloresClaros` / `coloresOscuros` (`tokensBase` / `tokensOscuros`). La app usa `theme`, `darkTheme` y `ThemeMode.system`: un cambio de modo del sistema se aplica sin reiniciar. Los overrides de color del cliente se aplican a los dos.
+- **Colores del diseño** (claro / oscuro): fondo `#F2F0F7` / `#010001`, contenedor `#FEFFFE` / `#1D1D1E`, texto `#111113` / `#FEFFFE`, textoSecundario `#8E8E93`, separador `#E5E5EA` / `#38383A`, chevron `#C4C4C8` / `#5A5A5E`, primario `#3B6BEB` / `#4C7BF5`, aviso `#C77700`, error `#D70015`, éxito `#1E7A46`. Los demás colores del modo oscuro son derivados y llevan `TODO(diseño)`.
+- **Barra de estado.** `CobroBarraSistema` (en el `builder` de `MaterialApp`) pone barras transparentes con íconos de contraste según el brillo del tema; `activarBordeABorde()` en `main`. No aplica en Windows.
+- **Medidas de pantalla.** Margen 16; grupos a 24 del borde (`espacios.grupo` 8); textos sueltos a 40 (`espacios.textoSuelto` 24), alineados con los íconos de las filas.
+- **Componentes.**
+  - `CobroPantalla`: botón atrás (`CobroBotonNav`, círculo 48 a 16 del borde y 6 bajo la barra), `CobroEncabezado` 34 más abajo y contenido 32 más abajo.
+  - `CobroEncabezado`: título 28/700 y subtítulo 22 gris. El subtítulo mide como máximo el ancho del título +10 % (medido con `TextPainter`), en 2 líneas con elipsis.
+  - `CobroGrupo`: contenedor de radio 26, sin borde ni sombra. Filas `CobroFilaAccion` de 58 de alto, con ícono 24 de trazo 1.7, texto 17, valor 15 gris y chevron 14. Separador de 1 px desde 56 hasta 16 antes del borde derecho.
+  - `CobroTextoAyuda`: 13 gris, 16 bajo el grupo.
+- **Flujos y modales.** Los flujos principales son pantallas (rutas). Los modales (`CobroModal` / `CobroHoja`) quedan para selecciones puntuales: método, fecha, fiador, nota. Donde hay flecha atrás no hay "Cancelar".
 
 ## 4. Sistema de módulos
 
@@ -73,7 +86,11 @@ default_roles: { analista: [solicitud.crear], supervisor: [solicitud.ver_todas] 
 offline: true
 ```
 
-**Config del cliente** (`clients/<slug>.yaml`): además de la marca, `moneda: { codigo, decimales }` (montos enteros en la unidad mínima) y, por módulo, `modulos.<id>.config`. El backend del módulo la valida (`validarConfig`) en `crear-cliente` / `actualizar-cliente`, se guarda en `tenant_modules.config` y la app la recibe en `/me` (`Sesion.configDe(id)`).
+**Config del cliente** (`clients/<slug>.yaml`): además de la marca, `moneda: { codigo, decimales }` (montos enteros en la unidad mínima) y, por módulo, `modulos.<id>.config`. Esa config es la **semilla** (ADR-022):
+- El módulo la declara con un esquema (`declararConfig` en el SDK, exportado como `config` en su `index.ts`): tipo zod, etiqueta, descripción, control (`lista` | `numero` | `moneda` | `seleccion` | `interruptor`), defecto y editor (`jefe` | `superadmin`). Con ese esquema se valida en `crear-cliente` / `actualizar-cliente` y en la API.
+- `crear-cliente` la guarda en `tenant_modules.config` (control); `actualizar-cliente` la escribe solo para los módulos que se habilitan. Para reemplazar la de los que ya estaban: `actualizar-cliente <slug> --forzar-config` (borra también lo editado, queda auditado).
+- Después la edita el cliente: `PUT /config/modulos/:id` (permiso `config.editar`, auditado, solo campos con editor `jefe`) la guarda en `config_modulos` de la base del cliente. La API nunca escribe la base de control (ADR-014).
+- La config efectiva (la editada o la semilla, con sus defectos) llega a la app en `/me` y en `GET /config/modulos`. La app la lee al iniciar sesión y después de cada sync (`Sesion.configDe(id)`). Ningún valor configurable va fijo en la app.
 
 Las rutas del módulo quedan bajo `/m/<id>/`.
 
@@ -102,7 +119,7 @@ Luego: `cd app && flutter build apk` / `flutter build windows`. La imagen de la 
 ## 6. Multi-cliente
 
 - **Control** (`cobro_control`): `tenants`, `tenant_modules` (versión, offline, habilitado), `superadmins` y `builds`.
-- **Cliente** (`cobro_t_<slug>`): `usuarios`, `roles`, `permisos`, `roles_permisos`, `dispositivos`, `refresh_tokens`, `auditoria`, `archivos`, `sync_registros`, `sync_cambios`, `sync_ops`, más las tablas de sus módulos.
+- **Cliente** (`cobro_t_<slug>`): `usuarios`, `roles`, `permisos`, `roles_permisos`, `dispositivos`, `refresh_tokens`, `auditoria`, `archivos`, `sync_registros`, `sync_cambios`, `sync_ops`, `config_modulos` (config editada por el cliente, ADR-022), más las tablas de sus módulos.
 - **Rol PostgreSQL por cliente**, con `CONNECT` solo sobre su base y la contraseña derivada con HMAC (ADR-004).
 - **Resolución:** JWT (`tid`) → pool del cliente → verificación de usuario y dispositivo en esa base. La prueba `backend/core/test/aislamiento.test.ts` demuestra que un token de A no lee ni escribe en B.
 - **`crear-cliente <slug>`** crea la base y el rol, registra el cliente y sus módulos, migra el core y los módulos y crea el primer `jefe`.

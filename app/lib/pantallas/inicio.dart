@@ -37,7 +37,7 @@ class PantallaInicio extends ConsumerWidget {
       body: SafeArea(
         child: CobroContenido(
           child: ListView(
-            padding: EdgeInsets.symmetric(vertical: t.espacios.s),
+            padding: EdgeInsets.only(top: t.espacios.navArriba, bottom: t.espacios.l),
             children: [
               Row(
                 children: [
@@ -59,20 +59,28 @@ class PantallaInicio extends ConsumerWidget {
                   ),
                 ],
               ),
-              SizedBox(height: t.espacios.l),
+              SizedBox(height: t.espacios.encabezadoArriba),
               if (sesion != null)
                 CobroTituloPantalla(TextosCore.bienvenida(sesion.nombre), subtitulo: TextosCore.rol(sesion.rol)),
               const CobroSeccion(TextosCore.menu),
               if (entradas.isEmpty)
-                Text(TextosCore.sinModulos, style: t.tipografia.secundario.copyWith(color: t.colores.textoSecundario))
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: t.espacios.textoSuelto),
+                  child: Text(TextosCore.sinModulos, style: t.tipografia.secundario.copyWith(color: t.colores.textoSecundario)),
+                )
               else
-                for (final e in entradas)
-                  CobroFilaNavegable(
-                    key: Key('menu.${e.ruta}'),
-                    icono: e.icono,
-                    titulo: e.titulo,
-                    alTocar: () => context.push(e.ruta),
-                  ),
+                CobroGrupo(
+                  sangria: CobroGrupo.sangriaConIcono(t),
+                  hijos: [
+                    for (final e in entradas)
+                      CobroFilaNavegable(
+                        key: Key('menu.${e.ruta}'),
+                        icono: e.icono,
+                        titulo: e.titulo,
+                        alTocar: () => context.push(e.ruta),
+                      ),
+                  ],
+                ),
             ],
           ),
         ),

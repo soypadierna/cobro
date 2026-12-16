@@ -27,7 +27,8 @@ class Sesion {
   /// Módulos habilitados para el cliente en el servidor.
   final List<String> modulos;
 
-  /// Config de cada módulo para este cliente (`clients/<slug>.yaml` → `modulos.<id>.config`).
+  /// Config de cada módulo para este cliente (la editada por el jefe o la semilla del yaml, ADR-022).
+  /// Se lee al iniciar sesión y después de cada sync.
   final Map<String, Map<String, dynamic>> configModulos;
 
   /// Moneda del cliente según el servidor (debe coincidir con la del build).
@@ -36,6 +37,33 @@ class Sesion {
   Map<String, dynamic> configDe(String modulo) => configModulos[modulo] ?? const {};
 
   bool tiene(String permiso) => permisos.contains(permiso);
+
+  /// La misma sesión con otra config de módulos.
+  Sesion conConfig(Map<String, Map<String, dynamic>> config) => Sesion(
+    usuarioId: usuarioId,
+    usuario: usuario,
+    nombre: nombre,
+    rol: rol,
+    permisos: permisos,
+    tenant: tenant,
+    modulos: modulos,
+    configModulos: config,
+    moneda: moneda,
+  );
+
+  /// Config de cada módulo desde `GET /config/modulos` (los valores de sus campos; un campo sin
+  /// valor no va). Los módulos sin config declarada no vienen ahí: quedan como estaban.
+  static Map<String, Map<String, dynamic>> configDesdeDeclarada(
+    Map<String, dynamic> r,
+    Map<String, Map<String, dynamic>> actual,
+  ) => {
+    ...actual,
+    for (final m in (r['modulos'] as List<dynamic>? ?? const []).cast<Map<String, dynamic>>())
+      m['id'] as String: {
+        for (final c in (m['campos'] as List<dynamic>).cast<Map<String, dynamic>>())
+          if (c['valor'] != null) c['clave'] as String: c['valor'],
+      },
+  };
 
   factory Sesion.desdeJson(Map<String, dynamic> j) {
     final u = j['usuario'] as Map<String, dynamic>;

@@ -1,4 +1,6 @@
 
+import 'dart:convert';
+
 import 'package:cobro_core/cobro_core.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
@@ -11,6 +13,26 @@ abstract final class EstadoLocal {
   static const errorEnvio = 'error_envio';
   static const devuelta = 'devuelta';
   static const enviada = 'enviada';
+}
+
+/// Fiador de una solicitud (ADR-024): el id del cliente y, para mostrarlo sin conexión, su nombre y
+/// cédula.
+@immutable
+class FiadorLocal {
+  const FiadorLocal({required this.id, required this.nombre, this.cedula = ''});
+  final String id;
+  final String nombre;
+  final String cedula;
+
+  Map<String, String> aJson() => {'id': id, 'nombre': nombre, 'cedula': cedula};
+  static FiadorLocal desdeJson(Map<String, dynamic> j) =>
+      FiadorLocal(id: j['id'] as String, nombre: j['nombre'] as String? ?? '', cedula: j['cedula'] as String? ?? '');
+
+  @override
+  bool operator ==(Object other) =>
+      other is FiadorLocal && other.id == id && other.nombre == nombre && other.cedula == cedula;
+  @override
+  int get hashCode => Object.hash(id, nombre, cedula);
 }
 
 @immutable
@@ -29,8 +51,7 @@ class SolicitudLocal {
     this.montoSolicitado,
     this.montoAprobado,
     this.metodo,
-    this.fiadorClienteId,
-    this.fiadorNombre,
+    this.fiadores = const [],
     this.nota,
     this.consentimientoAt,
     this.consentimientoVersion,
@@ -61,8 +82,8 @@ class SolicitudLocal {
   final BigInt? montoSolicitado;
   final BigInt? montoAprobado;
   final String? metodo;
-  final String? fiadorClienteId;
-  final String? fiadorNombre;
+  /// En orden (ADR-024).
+  final List<FiadorLocal> fiadores;
   final String? nota;
   final DateTime? consentimientoAt;
   final String? consentimientoVersion;
@@ -72,6 +93,16 @@ class SolicitudLocal {
   final DateTime actualizado;
 
   String get nombreCompleto => '$nombres $apellidos'.trim();
+
+  /// Los borradores anteriores a ADR-024 guardaban un solo fiador en sus propias columnas.
+  static List<FiadorLocal> _fiadores(QueryRow r) {
+    final json = r.data['fiadores'] as String?;
+    if (json != null) {
+      return [for (final f in jsonDecode(json) as List<dynamic>) FiadorLocal.desdeJson(f as Map<String, dynamic>)];
+    }
+    final id = r.read<String?>('fiador_cliente_id');
+    return id == null ? const [] : [FiadorLocal(id: id, nombre: r.read<String?>('fiador_nombre') ?? id)];
+  }
 
   static SolicitudLocal desdeFila(QueryRow r) {
     BigInt? big(String c) => r.read<String?>(c) == null ? null : BigInt.parse(r.read<String>(c));
@@ -90,8 +121,7 @@ class SolicitudLocal {
       montoSolicitado: big('monto_solicitado'),
       montoAprobado: big('monto_aprobado'),
       metodo: r.read<String?>('metodo'),
-      fiadorClienteId: r.read<String?>('fiador_cliente_id'),
-      fiadorNombre: r.read<String?>('fiador_nombre'),
+      fiadores: _fiadores(r),
       nota: r.read<String?>('nota'),
       consentimientoAt: fecha('consentimiento_at'),
       consentimientoVersion: r.read<String?>('consentimiento_version'),
@@ -216,6 +246,11 @@ class AlmacenSolicitudes {
     if (!columnas.any((c) => c.read<String>('name') == 'tipo_identificacion')) {
       await base.customStatement("ALTER TABLE sol_solicitudes ADD COLUMN tipo_identificacion TEXT NOT NULL DEFAULT 'cedula'");
     }
+    // Varios fiadores (ADR-024): JSON [{id, nombre, cedula}]. fiador_cliente_id queda para leer
+    // borradores anteriores y se vacía al guardar.
+    if (!columnas.any((c) => c.read<String>('name') == 'fiadores')) {
+      await base.customStatement('ALTER TABLE sol_solicitudes ADD COLUMN fiadores TEXT');
+    }
   }
 
   Future<List<SolicitudLocal>> listar() async {
@@ -243,8 +278,8 @@ class AlmacenSolicitudes {
     await base.customInsert(
       '''INSERT INTO sol_solicitudes (id, estado, accion, cliente_id, cedula, nombres, apellidos, fecha_nacimiento,
            monto_solicitado, monto_aprobado, metodo, fiador_cliente_id, fiador_nombre, nota, consentimiento_at,
-           consentimiento_version, motivo, version, creado, actualizado, telefono, tipo_identificacion)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           consentimiento_version, motivo, version, creado, actualizado, telefono, tipo_identificacion, fiadores)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET estado = excluded.estado, accion = excluded.accion,
            cliente_id = excluded.cliente_id, cedula = excluded.cedula, nombres = excluded.nombres,
            apellidos = excluded.apellidos, fecha_nacimiento = excluded.fecha_nacimiento,
@@ -253,7 +288,8 @@ class AlmacenSolicitudes {
            fiador_nombre = excluded.fiador_nombre, nota = excluded.nota,
            consentimiento_at = excluded.consentimiento_at, consentimiento_version = excluded.consentimiento_version,
            motivo = excluded.motivo, version = excluded.version, actualizado = excluded.actualizado,
-           telefono = excluded.telefono, tipo_identificacion = excluded.tipo_identificacion''',
+           telefono = excluded.telefono, tipo_identificacion = excluded.tipo_identificacion,
+           fiadores = excluded.fiadores''',
       variables: [
         Variable(s.id),
         Variable(s.estado),
@@ -266,8 +302,8 @@ class AlmacenSolicitudes {
         Variable(s.montoSolicitado?.toString()),
         Variable(s.montoAprobado?.toString()),
         Variable(s.metodo),
-        Variable(s.fiadorClienteId),
-        Variable(s.fiadorNombre),
+        const Variable<String>(null),
+        const Variable<String>(null),
         Variable(s.nota),
         Variable(s.consentimientoAt?.toUtc().toIso8601String()),
         Variable(s.consentimientoVersion),
@@ -277,6 +313,7 @@ class AlmacenSolicitudes {
         Variable(ahora),
         Variable(s.telefono),
         Variable(s.tipoIdentificacion),
+        Variable(jsonEncode([for (final f in s.fiadores) f.aJson()])),
       ],
     );
   }

@@ -63,6 +63,36 @@ void main() {
     expect(srv.recibidas.every((r) => r.url.query.isEmpty), isTrue);
   });
 
+  test('config de módulos: se vuelve a leer después del sync; sin conexión queda la anterior', () async {
+    await auth.iniciarSesion({'usuario': 'jefe', 'contrasena': 'buena'});
+    expect(auth.sesion!.configDe('solicitud'), isEmpty);
+    Map<String, Object?> declarada(String metodo) => {
+      'modulos': [
+        {
+          'id': 'solicitud',
+          'version': 2,
+          'campos': [
+            {'clave': 'metodo_por_defecto', 'valor': metodo},
+            {'clave': 'sin_valor', 'valor': null},
+          ],
+        },
+      ],
+    };
+    srv.en('GET /config/modulos', (_) => json(declarada('Efectivo')));
+    final antes = auth.sesion;
+    await auth.actualizarConfig();
+    expect(auth.sesion!.configDe('solicitud'), {'metodo_por_defecto': 'Efectivo'});
+    expect(auth.sesion!.usuarioId, antes!.usuarioId);
+    // Sin cambios: la misma sesión (no reconstruye lo que depende de ella).
+    final igual = auth.sesion;
+    await auth.actualizarConfig();
+    expect(identical(auth.sesion, igual), isTrue);
+    // Error del servidor: queda la que había.
+    srv.en('GET /config/modulos', (_) => json({'codigo': 'error_interno'}, 500));
+    await auth.actualizarConfig();
+    expect(auth.sesion!.configDe('solicitud'), {'metodo_por_defecto': 'Efectivo'});
+  });
+
   test('credenciales inválidas lanzan ErrorApi', () async {
     await expectLater(
       auth.iniciarSesion({'usuario': 'jefe', 'contrasena': 'mala'}),

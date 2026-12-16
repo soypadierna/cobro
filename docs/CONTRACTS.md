@@ -39,6 +39,7 @@ tablas. Los demás lo leen o lo cambian a través de su contrato. El estado de u
 ```dart
 abstract class ClientesContract {
   Future<Cliente?> buscarPorCedula(String cedula);
+  Future<List<Cliente>> buscar(String texto, {int limite = 20});
   Future<EstadoFiador> evaluarFiador(String clienteId);
 }
 ```
@@ -46,6 +47,7 @@ abstract class ClientesContract {
 | Método | Comportamiento |
 |---|---|
 | `buscarPorCedula(cedula)` | Devuelve el `Cliente` (`id`, `cedula`, `nombre`). Devuelve `null` si no existe o si la cédula viene vacía. Determinista. |
+| `buscar(texto, limite)` | Búsqueda para elegir fiador. Con solo dígitos (se ignoran espacios, puntos y guiones): clientes cuya cédula empieza por ellos. Si no: clientes en cuyo nombre cada palabra del texto es prefijo de alguna palabra (sin distinguir tildes ni mayúsculas). Texto vacío: cualquier cliente. A lo sumo `limite` resultados. |
 | `evaluarFiador(clienteId)` | Devuelve `EstadoFiador(enMora, fiaduriasActivas, apto)`. `apto` es `!enMora && fiaduriasActivas < máximo`. Lanza `ClienteNoEncontrado` si el id no existe. |
 
 **Batería:** `bateriaClientesContract(crear, FixturesClientes(...))`. Los fixtures dicen qué cédulas usar para el cliente normal, el cliente en mora, el cliente con el máximo de fiadurías y uno inexistente, y cuál es el máximo.
