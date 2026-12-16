@@ -104,7 +104,7 @@ class CobroBotonNav extends StatelessWidget {
     final m = t.medidas;
     final cruz = forma == CobroForma.cruz;
     Widget boton = Material(
-      color: sobreImagen ? c.botonSobreImagen : c.superficie,
+      color: sobreImagen ? c.botonSobreImagen : c.contenedor,
       shape: const CircleBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -181,13 +181,21 @@ class CobroBotonCirculo extends StatelessWidget {
   }
 }
 
-/// Grupo de filas: fondo superficie, radio 16 y separadores con sangría. [sangrias] permite una
-/// sangría por separador (si falta, usa [sangria]).
+/// Grupo de filas: fondo contenedor, radio 26, sin borde ni sombra, 8 más adentro que el margen
+/// de la pantalla (queda a 24 del borde) y separadores con sangría a ambos lados. [sangria] es la
+/// sangría izquierda (por defecto la del texto de una fila sin ícono; con ícono, [sangriaConIcono]);
+/// [sangrias] permite una por separador.
 class CobroGrupo extends StatelessWidget {
-  const CobroGrupo({super.key, required this.hijos, this.sangria, this.sangrias});
+  const CobroGrupo({super.key, required this.hijos, this.sangria, this.sangrias, this.margen = true});
   final List<Widget> hijos;
   final double? sangria;
   final List<double>? sangrias;
+
+  /// false: sin el margen lateral extra (el contenedor ya lo pone).
+  final bool margen;
+
+  /// Sangría del separador bajo una fila con ícono: alineado con el texto (56).
+  static double sangriaConIcono(CobroTokens t) => t.espacios.fila + t.medidas.iconoFila + t.espacios.m;
 
   @override
   Widget build(BuildContext context) {
@@ -201,24 +209,28 @@ class CobroGrupo extends StatelessWidget {
       }
       filas.add(hijos[i]);
     }
-    return Material(
-      color: t.colores.superficie,
-      borderRadius: t.radios.bordeM,
-      clipBehavior: Clip.antiAlias,
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: filas),
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: margen ? t.espacios.grupo : 0),
+      child: Material(
+        color: t.colores.contenedor,
+        borderRadius: t.radios.bordeGrupo,
+        clipBehavior: Clip.antiAlias,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: filas),
+      ),
     );
   }
 }
 
-/// Línea de 1 px con sangría a la izquierda.
+/// Línea de 1 px que no toca ningún extremo: [sangria] a la izquierda y el relleno de la fila a la
+/// derecha.
 class CobroSeparador extends StatelessWidget {
   const CobroSeparador({super.key, required this.sangria});
   final double sangria;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(left: sangria),
-    child: SizedBox(height: 1, child: ColoredBox(color: context.tokens.colores.linea)),
+    padding: EdgeInsets.only(left: sangria, right: context.tokens.espacios.fila),
+    child: SizedBox(height: 1, child: ColoredBox(color: context.tokens.colores.separador)),
   );
 }
 
@@ -282,7 +294,7 @@ class CobroFila extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: e.fila, vertical: lineasValor > 1 ? e.sm : 0),
         child: Row(
           children: [
-            if (inicio != null) ...[inicio!, SizedBox(width: e.sm)],
+            if (inicio != null) ...[inicio!, SizedBox(width: e.m)],
             if (etiqueta != null && persona)
               Expanded(
                 child: Column(
@@ -447,9 +459,134 @@ class CobroPunto extends StatelessWidget {
   }
 }
 
-/// Texto legal o de ayuda bajo un grupo: 13, gris.
-class CobroTextoLegal extends StatelessWidget {
-  const CobroTextoLegal(this.texto, {super.key, this.color});
+/// Fila de acción de un grupo: ícono de 24 en gris, texto de 17 y, a la derecha, un valor
+/// opcional ("Hasta 2") y el chevron. Alto mínimo 58. [cargando]: spinner pequeño en lugar del
+/// chevron. Sin [alTocar] queda deshabilitada.
+class CobroFilaAccion extends StatelessWidget {
+  const CobroFilaAccion({
+    super.key,
+    required this.texto,
+    this.forma,
+    this.icono,
+    this.valor,
+    this.alTocar,
+    this.cargando = false,
+  });
+  final String texto;
+
+  /// Ícono de trazo propio (cámara, imagen…) o, si no hay, un ícono de Material.
+  final CobroForma? forma;
+  final IconData? icono;
+  final String? valor;
+  final VoidCallback? alTocar;
+  final bool cargando;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final c = t.colores;
+    final e = t.espacios;
+    final m = t.medidas;
+    final habilitada = alTocar != null;
+    final contenido = ConstrainedBox(
+      constraints: BoxConstraints(minHeight: m.fila),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: e.fila),
+        child: Row(
+          children: [
+            if (forma != null)
+              CobroTrazo(forma!, tamano: m.iconoFila, trazo: 1.7, color: c.iconoSecundario)
+            else if (icono != null)
+              Icon(icono, size: m.iconoFila, color: c.iconoSecundario),
+            if (forma != null || icono != null) SizedBox(width: e.m),
+            Expanded(
+              child: Text(
+                texto,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.tipografia.fila.copyWith(color: c.texto),
+              ),
+            ),
+            if (valor != null) ...[
+              SizedBox(width: e.s),
+              Text(valor!, style: t.tipografia.valorFila.copyWith(color: c.textoSecundario)),
+            ],
+            SizedBox(width: e.s),
+            if (cargando)
+              SizedBox.square(
+                dimension: m.iconoChevron,
+                child: CircularProgressIndicator(strokeWidth: 2, color: c.textoSecundario),
+              )
+            else
+              CobroTrazo(CobroForma.chevronDerecha, tamano: m.iconoChevron, trazo: 2.6, color: c.chevron),
+          ],
+        ),
+      ),
+    );
+    return Semantics(
+      button: true,
+      enabled: habilitada,
+      label: [texto, ?valor].join(', '),
+      excludeSemantics: true,
+      child: InkWell(onTap: alTocar, child: contenido),
+    );
+  }
+}
+
+/// Encabezado de pantalla: título (28, 700) y subtítulo (22, gris) alineados con los íconos de
+/// las filas (24 más adentro que el margen de la pantalla). El subtítulo mide como mucho el ancho
+/// del título más 10 % y ocupa a lo sumo 2 renglones (con elipsis).
+class CobroEncabezado extends StatelessWidget {
+  const CobroEncabezado({super.key, required this.titulo, this.subtitulo});
+  final String titulo;
+  final String? subtitulo;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final c = t.colores;
+    final estiloTitulo = t.tipografia.tituloEncabezado.copyWith(color: c.texto);
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: t.espacios.textoSuelto),
+      child: LayoutBuilder(
+        builder: (context, limites) {
+          final medida = TextPainter(
+            text: TextSpan(text: titulo, style: estiloTitulo),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+            maxLines: 1,
+          )..layout();
+          final anchoTitulo = medida.width;
+          medida.dispose();
+          final anchoSubtitulo = (anchoTitulo * 1.1).clamp(0, limites.maxWidth).toDouble();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(header: true, child: Text(titulo, style: estiloTitulo)),
+              if (subtitulo != null) ...[
+                SizedBox(height: t.espacios.subtituloArriba),
+                SizedBox(
+                  width: anchoSubtitulo,
+                  child: Text(
+                    subtitulo!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.tipografia.subtituloModal.copyWith(color: c.textoSecundario),
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Texto de ayuda o legal bajo un grupo: 13, gris, alto 1.45, alineado con los íconos de las filas
+/// (24 más adentro que el margen de la pantalla). El espacio de 16 sobre él lo pone la pantalla.
+class CobroTextoAyuda extends StatelessWidget {
+  const CobroTextoAyuda(this.texto, {super.key, this.color});
   final String texto;
   final Color? color;
 
@@ -457,7 +594,7 @@ class CobroTextoLegal extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: t.espacios.textoGrupo),
+      padding: EdgeInsets.symmetric(horizontal: t.espacios.textoSuelto),
       child: Text(texto, style: t.tipografia.legal.copyWith(color: color ?? t.colores.textoSecundario)),
     );
   }
@@ -487,6 +624,8 @@ class CobroBuscador extends StatelessWidget {
     final estilo = t.tipografia.cuerpo;
     return Container(
       height: t.medidas.buscador,
+      // Es un campo: la misma sangría que un grupo.
+      margin: EdgeInsets.symmetric(horizontal: e.grupo),
       padding: EdgeInsets.symmetric(horizontal: e.sm),
       decoration: BoxDecoration(color: c.buscador, borderRadius: t.radios.bordeBuscador),
       child: Row(
@@ -686,7 +825,7 @@ class _RutaMenu<T> extends PopupRoute<T> {
                   borderRadius: t.radios.bordeMenu,
                   boxShadow: [
                     BoxShadow(color: ef.sombraMenu, blurRadius: 40, offset: const Offset(0, 10)),
-                    BoxShadow(color: c.linea, spreadRadius: 0.5),
+                    BoxShadow(color: c.separador, spreadRadius: 0.5),
                   ],
                 ),
                 child: Material(
@@ -714,7 +853,7 @@ class CobroChipFrase extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Material(
-      color: t.colores.superficie,
+      color: t.colores.contenedor,
       shape: const StadiumBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(

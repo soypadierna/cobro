@@ -18,6 +18,7 @@ export 'src/storage/secret_store.dart';
 export 'src/sync/motor_sync.dart';
 export 'src/textos/textos_core.dart';
 export 'src/theme/analisis.dart';
+export 'src/theme/barra_sistema.dart';
 export 'src/theme/cobro_theme.dart';
 export 'src/theme/componentes.dart';
 export 'src/theme/componentes_datos.dart';

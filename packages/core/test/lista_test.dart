@@ -14,8 +14,8 @@ void main() {
   testWidgets('CobroBarraNav: título centrado y volver', (tester) async {
     var volvio = 0;
     await montar(tester, CobroBarraNav(titulo: 'Nueva solicitud', alVolver: () => volvio++));
-    expect(tester.getSize(find.byType(CobroBarraNav)).height, 44);
-    expect(tester.getSize(find.byType(CobroBotonNav)), const Size(32, 32));
+    expect(tester.getSize(find.byType(CobroBarraNav)).height, 48);
+    expect(tester.getSize(find.byType(CobroBotonNav)), const Size(48, 48));
     await tester.tap(find.byTooltip(TextosCore.volver));
     expect(volvio, 1);
     final ancho = tester.getSize(find.byType(CobroBarraNav)).width;
@@ -37,10 +37,15 @@ void main() {
     final etiqueta = tester.getRect(find.text('Nombres'));
     final valor = tester.getRect(find.text('María Fernanda'));
     expect(etiqueta.left, lessThan(valor.left));
-    expect(tester.getSize(find.byType(CobroFila).first).height, greaterThanOrEqualTo(46));
-    final grupo = tester.getRect(find.byType(CobroGrupo));
-    // El valor llega al borde derecho (menos el relleno de 14).
-    expect(valor.right, closeTo(grupo.right - 14, 0.5));
+    expect(tester.getSize(find.byType(CobroFila).first).height, greaterThanOrEqualTo(58));
+    final grupo = tester.getRect(find.byType(Material).last);
+    // Grupo 8 más adentro; el valor llega al borde derecho menos el relleno de 16.
+    expect(grupo.left, tester.getRect(find.byType(CobroGrupo)).left + 8);
+    expect(valor.right, closeTo(grupo.right - 16, 0.5));
+    // El separador no toca ningún extremo: 16 a cada lado (fila sin ícono).
+    final linea = tester.getRect(find.descendant(of: find.byType(CobroSeparador), matching: find.byType(ColoredBox)));
+    expect(linea.left, grupo.left + 16);
+    expect(linea.right, grupo.right - 16);
     await tester.tap(find.text('Nacimiento'));
     expect(toques, 1);
   });

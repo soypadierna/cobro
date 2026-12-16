@@ -223,7 +223,7 @@ class _EstadoImagenPrevia extends State<CobroImagenPrevia> with SingleTickerProv
     final ef = t.efectos;
     final curva = CurvedAnimation(parent: _c!, curve: ef.curvaModal);
     return ColoredBox(
-      color: t.colores.superficie,
+      color: t.colores.contenedor,
       child: AnimatedBuilder(
         animation: curva,
         builder: (context, _) {

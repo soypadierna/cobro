@@ -25,7 +25,7 @@ InputDecoration decoracionSinCaja({String? pista, TextStyle? estiloPista}) => In
 );
 
 /// Forma dibujada con trazo (ícono de línea con el grosor exacto del diseño).
-enum CobroForma { cruz, mas, chevronDerecha, chevronIzquierda, chevronAbajo, chevronArriba, check }
+enum CobroForma { cruz, mas, chevronDerecha, chevronIzquierda, chevronAbajo, chevronArriba, check, camara, imagen }
 
 /// Ícono de trazo en una caja de 24 unidades, escalado a [tamano]. [trazo] va en unidades de la
 /// caja (como `stroke-width` de un SVG de 24×24).
@@ -99,6 +99,32 @@ class _PintorTrazo extends CustomPainter {
           ..moveTo(6, 15)
           ..lineTo(12, 9)
           ..lineTo(18, 15);
+      case CobroForma.camara:
+        // Cuerpo con la joroba del visor y el lente.
+        camino
+          ..moveTo(9.5, 4)
+          ..lineTo(14.5, 4)
+          ..lineTo(17, 7)
+          ..lineTo(20, 7)
+          ..arcToPoint(const Offset(22, 9), radius: const Radius.circular(2))
+          ..lineTo(22, 18)
+          ..arcToPoint(const Offset(20, 20), radius: const Radius.circular(2))
+          ..lineTo(4, 20)
+          ..arcToPoint(const Offset(2, 18), radius: const Radius.circular(2))
+          ..lineTo(2, 9)
+          ..arcToPoint(const Offset(4, 7), radius: const Radius.circular(2))
+          ..lineTo(7, 7)
+          ..close()
+          ..addOval(Rect.fromCircle(center: const Offset(12, 13), radius: 3));
+      case CobroForma.imagen:
+        // Marco, sol y montaña.
+        camino
+          ..addRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(3, 3, 18, 18), const Radius.circular(2)))
+          ..addOval(Rect.fromCircle(center: const Offset(9, 9), radius: 2))
+          ..moveTo(21, 15)
+          ..lineTo(17.9, 11.9)
+          ..arcToPoint(const Offset(15.1, 11.9), radius: const Radius.circular(2), clockwise: false)
+          ..lineTo(6, 21);
     }
     canvas.drawPath(camino, p);
   }
@@ -136,7 +162,7 @@ class CobroBotonCircular extends StatelessWidget {
       child: Tooltip(
         message: etiqueta,
         child: Material(
-          color: fondo ? c.superficie : Colors.transparent,
+          color: fondo ? c.contenedor : Colors.transparent,
           shape: const CircleBorder(),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -188,7 +214,7 @@ class CobroZonaCarga extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = t.colores;
-    final decoracion = BoxDecoration(color: c.superficie, borderRadius: t.radios.bordeTarjeta);
+    final decoracion = BoxDecoration(color: c.contenedor, borderRadius: t.radios.bordeTarjeta);
     if (elementos.isEmpty) {
       final forma = RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(t.radios.botonCarga));
       return Container(
@@ -611,7 +637,7 @@ class CobroTarjetaPersona extends StatelessWidget {
     final c = t.colores;
     return Container(
       padding: EdgeInsets.all(t.espacios.m),
-      decoration: BoxDecoration(color: c.superficie, borderRadius: t.radios.bordeTarjeta),
+      decoration: BoxDecoration(color: c.contenedor, borderRadius: t.radios.bordeTarjeta),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -674,7 +700,7 @@ class CobroGrupoCampos extends StatelessWidget {
             if (i > 0)
               Padding(
                 padding: const EdgeInsets.only(left: CobroCampoEnLinea.sangria),
-                child: SizedBox(height: 1, child: ColoredBox(color: t.colores.linea)),
+                child: SizedBox(height: 1, child: ColoredBox(color: t.colores.separador)),
               ),
             hijos[i],
           ],
@@ -711,13 +737,16 @@ class CobroCajaCampo extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = t.colores;
+    // TODO(diseño): el campo con etiqueta arriba (login) no tiene diseño propio en el sistema
+    // visual; toma la geometría de un grupo (radio 26, 8 más adentro que el margen).
     final caja = Container(
       clipBehavior: Clip.antiAlias,
+      margin: EdgeInsets.symmetric(horizontal: t.espacios.grupo),
       decoration: BoxDecoration(
-        color: dudoso ? c.avisoFondo : (fondo ?? c.superficie),
-        borderRadius: BorderRadius.circular(radio ?? t.radios.bloque),
+        color: dudoso ? c.avisoFondo : (fondo ?? c.contenedor),
+        borderRadius: BorderRadius.circular(radio ?? t.radios.grupo),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: sangria, vertical: _vertical),
+      padding: EdgeInsets.symmetric(horizontal: t.espacios.fila, vertical: _vertical),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -833,7 +862,7 @@ class CobroFilaChip extends StatelessWidget {
     final chip = Container(
       padding: compacta ? const EdgeInsets.fromLTRB(14, 8, 10, 8) : const EdgeInsets.fromLTRB(18, 10, 14, 10),
       decoration: BoxDecoration(
-        color: dudoso ? c.avisoFondo : (compacta ? c.fondo : c.superficie),
+        color: dudoso ? c.avisoFondo : (compacta ? c.fondo : c.contenedor),
         borderRadius: t.radios.pildora,
       ),
       child: Row(
@@ -916,7 +945,7 @@ class CobroBandera extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         foregroundDecoration: BoxDecoration(
           shape: BoxShape.circle,
-          border: Border.all(color: c.linea),
+          border: Border.all(color: c.separador),
         ),
         decoration: BoxDecoration(shape: BoxShape.circle, color: c.avatarFondo),
         child: disponibles.contains(codigo)

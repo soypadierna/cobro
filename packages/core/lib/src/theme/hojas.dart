@@ -544,7 +544,7 @@ Future<void> mostrarCobroVisorImagen(BuildContext context, {required String titu
           child: ClipRRect(
             borderRadius: BorderRadius.circular(context.tokens.radios.bloque),
             child: ColoredBox(
-              color: context.tokens.colores.superficie,
+              color: context.tokens.colores.contenedor,
               child: InteractiveViewer(
                 maxScale: 6,
                 child: Center(child: Image(image: imagen, fit: BoxFit.contain, gaplessPlayback: true)),

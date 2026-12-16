@@ -9,7 +9,7 @@ class CobroColores {
     required this.primario,
     required this.sobrePrimario,
     required this.fondo,
-    required this.superficie,
+    required this.contenedor,
     required this.texto,
     required this.textoSecundario,
     required this.textoTerciario,
@@ -19,7 +19,7 @@ class CobroColores {
     required this.advertenciaIndicador,
     required this.avisoFondo,
     required this.iconoSecundario,
-    required this.linea,
+    required this.separador,
     required this.lineaCampo,
     required this.avatarFondo,
     required this.avatarIcono,
@@ -42,15 +42,15 @@ class CobroColores {
   /// Fondo de las pantallas.
   final Color fondo;
 
-  /// Tarjetas, campos, filas y zonas agrupadas sobre [fondo].
-  final Color superficie;
+  /// Grupos, campos y botones circulares sobre [fondo].
+  final Color contenedor;
   final Color texto;
   final Color textoSecundario;
 
   /// Solo para placeholders y estados deshabilitados (no cumple contraste AA para texto).
   final Color textoTerciario;
 
-  /// Estados: contraste AA (≥ 4.5:1) sobre [fondo] y [superficie], misma saturación que [primario].
+  /// Estados: contraste AA (≥ 4.5:1) sobre [fondo] y [contenedor], misma saturación que [primario].
   final Color error;
   final Color exito;
   final Color advertencia;
@@ -64,8 +64,8 @@ class CobroColores {
   /// Íconos de contorno de las filas (método, fiador, nota, nacimiento).
   final Color iconoSecundario;
 
-  /// Separador dentro de un bloque agrupado.
-  final Color linea;
+  /// Separador dentro de un grupo (sangría a ambos lados).
+  final Color separador;
 
   /// Separador vertical dentro de un campo (p. ej. país | número).
   final Color lineaCampo;
@@ -102,7 +102,7 @@ class CobroColores {
     primario: c['primario'] ?? primario,
     sobrePrimario: c['sobrePrimario'] ?? sobrePrimario,
     fondo: c['fondo'] ?? fondo,
-    superficie: c['superficie'] ?? superficie,
+    contenedor: c['contenedor'] ?? contenedor,
     texto: c['texto'] ?? texto,
     textoSecundario: c['textoSecundario'] ?? textoSecundario,
     textoTerciario: c['textoTerciario'] ?? textoTerciario,
@@ -112,7 +112,7 @@ class CobroColores {
     advertenciaIndicador: c['advertenciaIndicador'] ?? advertenciaIndicador,
     avisoFondo: c['avisoFondo'] ?? avisoFondo,
     iconoSecundario: c['iconoSecundario'] ?? iconoSecundario,
-    linea: c['linea'] ?? linea,
+    separador: c['separador'] ?? separador,
     lineaCampo: c['lineaCampo'] ?? lineaCampo,
     avatarFondo: c['avatarFondo'] ?? avatarFondo,
     avatarIcono: c['avatarIcono'] ?? avatarIcono,
@@ -130,7 +130,7 @@ class CobroColores {
     primario: Color.lerp(a.primario, b.primario, t)!,
     sobrePrimario: Color.lerp(a.sobrePrimario, b.sobrePrimario, t)!,
     fondo: Color.lerp(a.fondo, b.fondo, t)!,
-    superficie: Color.lerp(a.superficie, b.superficie, t)!,
+    contenedor: Color.lerp(a.contenedor, b.contenedor, t)!,
     texto: Color.lerp(a.texto, b.texto, t)!,
     textoSecundario: Color.lerp(a.textoSecundario, b.textoSecundario, t)!,
     textoTerciario: Color.lerp(a.textoTerciario, b.textoTerciario, t)!,
@@ -140,7 +140,7 @@ class CobroColores {
     advertenciaIndicador: Color.lerp(a.advertenciaIndicador, b.advertenciaIndicador, t)!,
     avisoFondo: Color.lerp(a.avisoFondo, b.avisoFondo, t)!,
     iconoSecundario: Color.lerp(a.iconoSecundario, b.iconoSecundario, t)!,
-    linea: Color.lerp(a.linea, b.linea, t)!,
+    separador: Color.lerp(a.separador, b.separador, t)!,
     lineaCampo: Color.lerp(a.lineaCampo, b.lineaCampo, t)!,
     avatarFondo: Color.lerp(a.avatarFondo, b.avatarFondo, t)!,
     avatarIcono: Color.lerp(a.avatarIcono, b.avatarIcono, t)!,
@@ -159,7 +159,7 @@ class CobroColores {
     'primario',
     'sobrePrimario',
     'fondo',
-    'superficie',
+    'contenedor',
     'texto',
     'textoSecundario',
     'textoTerciario',
@@ -169,7 +169,7 @@ class CobroColores {
     'advertenciaIndicador',
     'avisoFondo',
     'iconoSecundario',
-    'linea',
+    'separador',
     'lineaCampo',
     'avatarFondo',
     'avatarIcono',
@@ -203,6 +203,13 @@ class CobroEspacios {
     required this.perfilAbajo,
     required this.textoGrupo,
     required this.montoArriba,
+    required this.grupo,
+    required this.textoSuelto,
+    required this.navArriba,
+    required this.encabezadoArriba,
+    required this.grupoArriba,
+    required this.ayudaArriba,
+    required this.subtituloArriba,
   });
   final double xs;
   final double s;
@@ -236,6 +243,27 @@ class CobroEspacios {
   /// Margen sobre el monto grande: 30.
   final double montoArriba;
 
+  /// Margen lateral extra de un grupo sobre el de la pantalla: 8 (queda a 24 del borde).
+  final double grupo;
+
+  /// Sangría de un texto suelto (título, ayuda) sobre el margen de pantalla: 24 (texto a 40 del borde, alineado con los íconos de las filas).
+  final double textoSuelto;
+
+  /// Botón de navegación bajo la barra de estado: 6.
+  final double navArriba;
+
+  /// Encabezado bajo el botón de navegación: 34.
+  final double encabezadoArriba;
+
+  /// Primer grupo bajo el encabezado: 32.
+  final double grupoArriba;
+
+  /// Texto de ayuda bajo un grupo: 16.
+  final double ayudaArriba;
+
+  /// Subtítulo bajo el título del encabezado: 2.
+  final double subtituloArriba;
+
   static CobroEspacios lerp(CobroEspacios a, CobroEspacios b, double t) => CobroEspacios(
     xs: _lerp(a.xs, b.xs, t),
     s: _lerp(a.s, b.s, t),
@@ -252,6 +280,13 @@ class CobroEspacios {
     perfilAbajo: _lerp(a.perfilAbajo, b.perfilAbajo, t),
     textoGrupo: _lerp(a.textoGrupo, b.textoGrupo, t),
     montoArriba: _lerp(a.montoArriba, b.montoArriba, t),
+    grupo: _lerp(a.grupo, b.grupo, t),
+    textoSuelto: _lerp(a.textoSuelto, b.textoSuelto, t),
+    navArriba: _lerp(a.navArriba, b.navArriba, t),
+    encabezadoArriba: _lerp(a.encabezadoArriba, b.encabezadoArriba, t),
+    grupoArriba: _lerp(a.grupoArriba, b.grupoArriba, t),
+    ayudaArriba: _lerp(a.ayudaArriba, b.ayudaArriba, t),
+    subtituloArriba: _lerp(a.subtituloArriba, b.subtituloArriba, t),
   );
 }
 
@@ -270,6 +305,7 @@ class CobroRadios {
     required this.modalGrande,
     required this.miniaturaFila,
     required this.buscador,
+    required this.grupo,
   });
 
   /// Elementos pequeños (miniaturas).
@@ -297,6 +333,7 @@ class CobroRadios {
   BorderRadius get bordeMenu => BorderRadius.circular(menu);
   BorderRadius get bordeMiniaturaFila => BorderRadius.circular(miniaturaFila);
   BorderRadius get bordeBuscador => BorderRadius.circular(buscador);
+  BorderRadius get bordeGrupo => BorderRadius.circular(grupo);
 
   /// Chips y segmentados: píldora.
   BorderRadius get pildora => const BorderRadius.all(Radius.circular(999));
@@ -313,6 +350,9 @@ class CobroRadios {
   /// Buscador: 12.
   final double buscador;
 
+  /// Grupos de filas: 26.
+  final double grupo;
+
   static CobroRadios lerp(CobroRadios a, CobroRadios b, double t) => CobroRadios(
     s: _lerp(a.s, b.s, t),
     m: _lerp(a.m, b.m, t),
@@ -325,6 +365,7 @@ class CobroRadios {
     modalGrande: _lerp(a.modalGrande, b.modalGrande, t),
     miniaturaFila: _lerp(a.miniaturaFila, b.miniaturaFila, t),
     buscador: _lerp(a.buscador, b.buscador, t),
+    grupo: _lerp(a.grupo, b.grupo, t),
   );
 }
 
@@ -352,6 +393,8 @@ class CobroTipografia {
     required this.montoGrande,
     required this.chip,
     required this.textoLargo,
+    required this.tituloEncabezado,
+    required this.valorFila,
   });
 
   /// Título de pantalla: 32, extra negrita (800), tracking −0.5.
@@ -411,6 +454,12 @@ class CobroTipografia {
   /// Texto libre de varias líneas (nota): 17 con interlineado 1.4.
   final TextStyle textoLargo;
 
+  /// Título del encabezado de pantalla: 28, 700, tracking −0.3, alto 1.15.
+  final TextStyle tituloEncabezado;
+
+  /// Valor de una fila de acción ("Hasta 2"): 15.
+  final TextStyle valorFila;
+
   static CobroTipografia lerp(CobroTipografia a, CobroTipografia b, double t) => CobroTipografia(
     tituloPantalla: TextStyle.lerp(a.tituloPantalla, b.tituloPantalla, t)!,
     titulo: TextStyle.lerp(a.titulo, b.titulo, t)!,
@@ -432,6 +481,8 @@ class CobroTipografia {
     montoGrande: TextStyle.lerp(a.montoGrande, b.montoGrande, t)!,
     chip: TextStyle.lerp(a.chip, b.chip, t)!,
     textoLargo: TextStyle.lerp(a.textoLargo, b.textoLargo, t)!,
+    tituloEncabezado: TextStyle.lerp(a.tituloEncabezado, b.tituloEncabezado, t)!,
+    valorFila: TextStyle.lerp(a.valorFila, b.valorFila, t)!,
   );
 }
 
@@ -468,6 +519,7 @@ class CobroMedidas {
     required this.alturaNota,
     required this.margenModalGrande,
     required this.barraNavTexto,
+    required this.iconoFila,
   });
   final double icono;
   final double iconoGrande;
@@ -553,6 +605,9 @@ class CobroMedidas {
   /// Lados de la barra con botones de texto ("Cancelar" / "Listo"): 90.
   final double barraNavTexto;
 
+  /// Ícono de una fila: 24.
+  final double iconoFila;
+
   static CobroMedidas lerp(CobroMedidas a, CobroMedidas b, double t) => CobroMedidas(
     icono: _lerp(a.icono, b.icono, t),
     iconoGrande: _lerp(a.iconoGrande, b.iconoGrande, t),
@@ -583,6 +638,7 @@ class CobroMedidas {
     alturaNota: _lerp(a.alturaNota, b.alturaNota, t),
     margenModalGrande: _lerp(a.margenModalGrande, b.margenModalGrande, t),
     barraNavTexto: _lerp(a.barraNavTexto, b.barraNavTexto, t),
+    iconoFila: _lerp(a.iconoFila, b.iconoFila, t),
   );
 }
 
