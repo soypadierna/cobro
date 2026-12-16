@@ -354,6 +354,68 @@ class CobroMedidas {
 
 double _lerp(double a, double b, double t) => a + (b - a) * t;
 
+/// Movimiento y efectos: modales (ADR-020) y animación de análisis. No se personalizan por
+/// cliente (no están en theme_overrides).
+@immutable
+class CobroEfectos {
+  const CobroEfectos({
+    required this.duracionModal,
+    required this.curvaModal,
+    required this.duracionFundido,
+    required this.escalaFondoModal,
+    required this.desplazamientoFondoModal,
+    required this.radioModal,
+    required this.anchoModal,
+    required this.fondoModal,
+    required this.veloModal,
+    required this.asaModal,
+    required this.anchoAsa,
+    required this.altoAsa,
+    required this.analisisInicio,
+    required this.analisisFin,
+    required this.duracionBarrido,
+    required this.duracionGiro,
+    required this.duracionResultado,
+    required this.grosorBordeAnalisis,
+  });
+
+  /// Entrada y salida de un modal: 480 ms con Cubic(0.32, 0.72, 0, 1).
+  final Duration duracionModal;
+  final Curve curvaModal;
+
+  /// Con "reducir movimiento": fundido simple.
+  final Duration duracionFundido;
+
+  /// La ruta de fondo bajo un modal: escala, baja y toma radio.
+  final double escalaFondoModal;
+  final double desplazamientoFondoModal;
+  final double radioModal;
+
+  /// Ancho máximo del modal centrado (escritorio).
+  final double anchoModal;
+
+  /// Lo que se ve detrás de la ruta de fondo encogida y la capa sobre ella (negro al 18 %).
+  final Color fondoModal;
+  final Color veloModal;
+
+  /// Barra de arrastre del modal.
+  final Color asaModal;
+  final double anchoAsa;
+  final double altoAsa;
+
+  /// Análisis de documento: degradado del borde y de la línea de luz (azul -> violeta).
+  final Color analisisInicio;
+  final Color analisisFin;
+  final Duration duracionBarrido;
+  final Duration duracionGiro;
+
+  /// El borde se resuelve en el color del resultado.
+  final Duration duracionResultado;
+  final double grosorBordeAnalisis;
+
+  static CobroEfectos lerp(CobroEfectos a, CobroEfectos b, double t) => t < 0.5 ? a : b;
+}
+
 /// Extensión de tema con todos los tokens de Cobro.
 @immutable
 class CobroTokens extends ThemeExtension<CobroTokens> {
@@ -363,6 +425,7 @@ class CobroTokens extends ThemeExtension<CobroTokens> {
     required this.radios,
     required this.tipografia,
     required this.medidas,
+    required this.efectos,
   });
 
   final CobroColores colores;
@@ -370,6 +433,7 @@ class CobroTokens extends ThemeExtension<CobroTokens> {
   final CobroRadios radios;
   final CobroTipografia tipografia;
   final CobroMedidas medidas;
+  final CobroEfectos efectos;
 
   @override
   CobroTokens copyWith({
@@ -378,12 +442,14 @@ class CobroTokens extends ThemeExtension<CobroTokens> {
     CobroRadios? radios,
     CobroTipografia? tipografia,
     CobroMedidas? medidas,
+    CobroEfectos? efectos,
   }) => CobroTokens(
     colores: colores ?? this.colores,
     espacios: espacios ?? this.espacios,
     radios: radios ?? this.radios,
     tipografia: tipografia ?? this.tipografia,
     medidas: medidas ?? this.medidas,
+    efectos: efectos ?? this.efectos,
   );
 
   @override
@@ -395,6 +461,7 @@ class CobroTokens extends ThemeExtension<CobroTokens> {
       radios: CobroRadios.lerp(radios, other.radios, t),
       tipografia: CobroTipografia.lerp(tipografia, other.tipografia, t),
       medidas: CobroMedidas.lerp(medidas, other.medidas, t),
+      efectos: CobroEfectos.lerp(efectos, other.efectos, t),
     );
   }
 }

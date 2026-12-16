@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'almacen.dart';
+import 'formato.dart';
 
 /// Config del módulo para el cliente (llega en /me → config_modulos.solicitud).
 @immutable
@@ -14,10 +15,14 @@ class ConfigSolicitud {
     required this.montoMinimo,
     required this.montoMaximo,
     required this.paisDocumento,
-    this.paisTelefono = 'CO',
+    required this.paisTelefono,
+    this.metodoPorDefecto,
   });
 
   final List<String> metodos;
+
+  /// Método preseleccionado (modulos.solicitud.config.metodo_por_defecto); siempre uno de [metodos].
+  final String? metodoPorDefecto;
 
   /// Tipo de identificación -> imágenes requeridas (p. ej. dimex: solo el frente). ADR-019.
   /// En orden canónico ([ordenIdentificaciones]): el primero es el tipo por defecto.
@@ -50,7 +55,19 @@ class ConfigSolicitud {
     final ids = j['identificaciones'];
     final min = j['monto_minimo'];
     final max = j['monto_maximo'];
-    if (metodos == null || metodos.isEmpty || ids is! Map || ids.isEmpty || min is! num || max is! num) return null;
+    final paisDocumento = j['pais_documento'];
+    final paisTelefono = j['pais_telefono'];
+    // Sin valores fijos en la app: el servidor entrega la config completa (con sus defectos, ADR-022).
+    if (metodos == null ||
+        metodos.isEmpty ||
+        ids is! Map ||
+        ids.isEmpty ||
+        min is! num ||
+        max is! num ||
+        paisDocumento is! String ||
+        paisTelefono is! String) {
+      return null;
+    }
     int orden(String k) {
       final i = ordenIdentificaciones.indexOf(k);
       return i < 0 ? ordenIdentificaciones.length : i;
@@ -66,8 +83,10 @@ class ConfigSolicitud {
       documentosOpcionales: lista('documentos_opcionales') ?? const [],
       montoMinimo: BigInt.from(min),
       montoMaximo: BigInt.from(max),
-      paisDocumento: (j['pais_documento'] as String?) ?? 'CO',
-      paisTelefono: (j['pais_telefono'] as String?) ?? (j['pais_documento'] as String?) ?? 'CO',
+      paisDocumento: paisDocumento,
+      paisTelefono: paisTelefono,
+      // Uno que no esté en la lista no se usa (el backend ya lo rechaza al aplicar la config).
+      metodoPorDefecto: metodos.contains(j['metodo_por_defecto']) ? j['metodo_por_defecto'] as String : null,
     );
   }
 }
@@ -111,6 +130,25 @@ class ServicioSolicitudesApp {
   final AlmacenSolicitudes almacen;
   final ClienteApi api;
   final MotorSync motor;
+
+  /// ¿Otra solicitud activa con esta [cedula]? Primero las pendientes de envío de este equipo y
+  /// luego el servidor (la cédula va en el cuerpo, nunca en la URL). null: no se pudo saber (sin
+  /// conexión); el servidor lo vuelve a validar al recibirla (`solicitud_duplicada`).
+  Future<bool?> cedulaActiva(String cedula, {required String propia}) async {
+    final limpia = cedulaLimpia(cedula);
+    final locales = await almacen.listar();
+    if (locales.any((s) => s.id != propia && s.estado == EstadoLocal.pendienteEnvio && cedulaLimpia(s.cedula) == limpia)) {
+      return true;
+    }
+    try {
+      final r = await api.post('/m/solicitud/cedula-activa', {'cedula': limpia, 'excluir': propia});
+      return r['activa'] == true;
+    } on ErrorConexion {
+      return null;
+    } on ErrorApi {
+      return null;
+    }
+  }
 
   /// Envía en línea; sin conexión, la deja en el outbox (pendiente_envio).
   /// Los errores de validación del servidor (ErrorApi 4xx) se propagan para mostrarlos.

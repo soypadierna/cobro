@@ -36,10 +36,15 @@ dev_dependencies:
   flutter_launcher_icons: ^0.14.4
 
 # SQLCipher precompilado vía build hooks de sqlite3 (ADR-002). Debe estar en la app raíz.
+# OpenCV (dartcv4) del módulo solicitud: solo los módulos que usa la preparación (ADR-021).
 hooks:
   user_defines:
     sqlite3:
       source: sqlcipher
+    dartcv4:
+      include_modules:
+        - imgcodecs
+        - imgproc
 
 flutter:
   uses-material-design: true

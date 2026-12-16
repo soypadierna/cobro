@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { FastifyInstance } from 'fastify';
 import { v7 as uuidv7 } from 'uuid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -21,6 +23,7 @@ import { appPrueba, auth, cfg, cfgM, crearTenantPrueba, login, PASSWORD, poolTen
 
 const CONFIG = {
   metodos: ['Efectivo', 'Transferencia'],
+  metodo_por_defecto: 'Efectivo',
   identificaciones: { cedula: ['cedula_frente', 'cedula_reverso'] },
   documentos_opcionales: ['comprobante_ingresos', 'recibo_servicio', 'foto_negocio', 'otro'],
   monto_minimo: 50_000,
@@ -89,8 +92,22 @@ describe('módulo solicitud', () => {
   let analista: string;
   let analista2: string;
   let supervisor: string;
+  // Servicio `ocr` falso: POST /comparar responde lo que diga la prueba (null: no se pudo leer).
+  let ocr: Server;
+  let coincide: boolean | null = null;
+  let comparaciones = 0;
 
   beforeAll(async () => {
+    ocr = createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        if (req.url !== '/comparar') return res.writeHead(404).end();
+        comparaciones++;
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ coincide, motivo: null }));
+      });
+    });
+    await new Promise<void>((ok) => ocr.listen(0, '127.0.0.1', ok));
+    const ocrUrl = `http://127.0.0.1:${(ocr.address() as AddressInfo).port}`;
     t = await crearTenantPrueba(undefined, catalogo, undefined, { solicitud: CONFIG });
     otro = await crearTenantPrueba(undefined, catalogo, undefined, { solicitud: CONFIG });
     cr = await crearTenantPrueba(undefined, catalogo, undefined, { solicitud: CONFIG_CR });
@@ -101,13 +118,14 @@ describe('módulo solicitud', () => {
     }
     await insertarUsuario(c, otro.slug, { usuario: 'ana', nombre: 'ana', rol: 'analista', passwordHash: hash });
     await insertarUsuario(c, cr.slug, { usuario: 'ana', nombre: 'ana', rol: 'analista', passwordHash: hash });
-    app = await appPrueba({ cfg: { ...cfg(), COBRO_ENTORNO: 'desarrollo' }, modulos, catalogo });
+    app = await appPrueba({ cfg: { ...cfg(), COBRO_ENTORNO: 'desarrollo', OCR_URL: ocrUrl }, modulos, catalogo });
     analista = (await login(app, t.slug, 'ana')).access;
     analista2 = (await login(app, t.slug, 'beto')).access;
     supervisor = (await login(app, t.slug, 'sara')).access;
   });
   afterAll(async () => {
     await app.close();
+    await new Promise((ok) => ocr.close(ok));
     await t.eliminar();
     await otro.eliminar();
     await cr.eliminar();
@@ -247,6 +265,23 @@ describe('módulo solicitud', () => {
     expect(r.json()).toMatchObject({ codigo: 'solicitud_duplicada' });
   });
 
+  it('paso 1: /cedula-activa dice si la cédula tiene otra solicitud activa (sin datos de ella)', async () => {
+    const cedula = cedulaNueva();
+    const activa = (payload: object, token = analista2) =>
+      app.inject({ method: 'POST', url: '/m/solicitud/cedula-activa', headers: auth(token), payload });
+    expect((await activa({ cedula })).json()).toEqual({ activa: false });
+    const d = await envioValido(analista, cedula);
+    expect((await enviar(analista, d)).statusCode).toBe(201);
+    // Otro analista, con otro formato: sí; la propia solicitud al corregirla: no.
+    const conPuntos = cedula.replace(/(\d)(?=(\d{3})+$)/g, '$1.');
+    expect((await activa({ cedula: conPuntos })).json()).toEqual({ activa: true });
+    expect((await activa({ cedula, excluir: d.id })).json()).toEqual({ activa: false });
+    // Sin cédula válida: 400 sin eco del valor.
+    const mala = await activa({ cedula: '<script>' });
+    expect(mala.statusCode).toBe(400);
+    expect(mala.body).not.toContain('script');
+  });
+
   it('Costa Rica: el DIMEX pide solo el frente; la cédula, frente y reverso; formato por tipo', async () => {
     const anaCr = (await login(app, cr.slug, 'ana')).access;
     const dimex = () => `1${String(Math.floor(Math.random() * 1e11)).padStart(11, '0')}`;
@@ -268,11 +303,55 @@ describe('módulo solicitud', () => {
     }
   });
 
+  it('Costa Rica: frente y reverso de documentos distintos se rechazan y se auditan sin valores', async () => {
+    const anaCr = (await login(app, cr.slug, 'ana')).access;
+    const cedulaCr = () => String(100_000_000 + Math.floor(Math.random() * 8e8));
+    const cr1 = (d: Envio) => ({ ...d, telefono: '+50688887777' });
+    const pool = poolTenant(cr.slug);
+    try {
+      coincide = false;
+      const antes = comparaciones;
+      const malo = cr1(await envioValido(anaCr, cedulaCr()));
+      const r = await enviar(anaCr, malo);
+      expect(r.statusCode).toBe(422);
+      expect(r.json()).toMatchObject({ codigo: 'documento_no_coincide' });
+      expect(comparaciones).toBe(antes + 1);
+      const a = await pool.query<{ accion: string; entidad_id: string }>(
+        `SELECT accion, entidad_id::text FROM auditoria WHERE accion = 'documento_no_coincide' AND entidad_id = $1`,
+        [malo.id],
+      );
+      expect(a.rowCount).toBe(1);
+      // No quedó la solicitud (en línea se rechaza).
+      expect((await pool.query('SELECT 1 FROM solicitudes WHERE id = $1', [malo.id])).rowCount).toBe(0);
+
+      coincide = true;
+      expect((await enviar(anaCr, cr1(await envioValido(anaCr, cedulaCr())))).statusCode).toBe(201);
+      // Sin respuesta del servicio no se bloquea; queda auditado como no verificado.
+      coincide = null;
+      const sinLeer = cr1(await envioValido(anaCr, cedulaCr()));
+      expect((await enviar(anaCr, sinLeer)).statusCode).toBe(201);
+      const nv = await pool.query(`SELECT 1 FROM auditoria WHERE accion = 'documento_no_verificado' AND entidad_id = $1`, [sinLeer.id]);
+      expect(nv.rowCount).toBe(1);
+      // DIMEX (un solo lado) no se compara.
+      const n = comparaciones;
+      const dimex = `1${String(Math.floor(Math.random() * 1e11)).padStart(11, '0')}`;
+      expect((await enviar(anaCr, cr1(await envioValido(anaCr, dimex, { tipo_identificacion: 'dimex' }, ['cedula_frente'])))).statusCode).toBe(201);
+      expect(comparaciones).toBe(n);
+    } finally {
+      coincide = null;
+      await pool.end();
+    }
+  });
+
   it('config: identificaciones por país', () => {
     expect(() => validarConfig({ ...CONFIG, identificaciones: { dimex: ['cedula_frente'] } })).toThrow(/identificaciones/);
     expect(() => validarConfig({ ...CONFIG, identificaciones: {} })).toThrow(/identificaciones/);
     expect(() => validarConfig({ ...CONFIG, documentos_opcionales: ['cedula_reverso'] })).toThrow(/documentos_opcionales/);
     expect(() => validarConfig(CONFIG_CR)).not.toThrow();
+    // El método por defecto tiene que ser uno de la lista; sin él también es válida.
+    expect(() => validarConfig({ ...CONFIG, metodo_por_defecto: 'Cheque' })).toThrow(/metodo_por_defecto/);
+    const { metodo_por_defecto: _, ...sinDefecto } = CONFIG;
+    expect(() => validarConfig(sinDefecto)).not.toThrow();
   });
 
   it('solo cliente nuevo: una cédula que ya es cliente se rechaza', async () => {
@@ -425,7 +504,7 @@ describe('SolicitudesContract (módulo solicitud, PostgreSQL)', () => {
       campos: async () => crearCifradorCampos(cfg().CAMPOS_SECRET, t.slug),
       publicarCambio,
     } as unknown as ModuleContext;
-    const servicio = crearServicio(ctx, () => clientesMock.clientesMock);
+    const servicio = crearServicio(ctx, () => clientesMock.clientesMock, async () => null);
     const pool = (await tenants.pool(t.slug))!;
     const conTx = async <T>(fn: (tx: import('pg').ClientBase) => Promise<T>): Promise<T> => {
       const db = await pool.connect();

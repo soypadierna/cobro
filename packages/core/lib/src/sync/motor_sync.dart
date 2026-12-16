@@ -46,6 +46,7 @@ class MotorSync {
     required this.api,
     required Set<String> modulosOffline,
     Map<String, ParticipanteSync> participantes = const {},
+    this.alTerminar,
   })  : modulosOffline = Set.unmodifiable(modulosOffline),
         participantes = Map.unmodifiable(participantes);
 
@@ -53,6 +54,9 @@ class MotorSync {
   final ClienteApi api;
   final Set<String> modulosOffline;
   final Map<String, ParticipanteSync> participantes;
+
+  /// Después de cada sync completo (p. ej. volver a leer la config de los módulos, ADR-022).
+  final Future<void> Function()? alTerminar;
 
   static const _claveCursor = 'sync.cursor';
   static const _lote = 200;
@@ -95,6 +99,7 @@ class MotorSync {
     if (modulosOffline.isEmpty) return r;
     await _push(r);
     await _pull(r);
+    await alTerminar?.call();
     return r;
   }
 

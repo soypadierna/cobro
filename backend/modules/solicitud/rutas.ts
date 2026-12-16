@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ESTADOS, ErrorContrato, SolicitudNoEncontrada, type FastifyInstance, type ModuleContext } from '../../core/src/sdk.js';
 import { esquemaEnvio } from './datos.js';
 import { tieneMetadatos, tipoImagen } from './imagen.js';
-import type { Actor, ServicioSolicitudes } from './servicio.js';
+import { ErrorDocumentoNoCoincide, type Actor, type ServicioSolicitudes } from './servicio.js';
 
 const CREAR = 'solicitud.crear';
 const CORREGIR = 'solicitud.corregir';
@@ -10,6 +10,10 @@ const VER_PROPIAS = 'solicitud.ver_propias';
 const VER_TODAS = 'solicitud.ver_todas';
 
 const esquemaId = z.object({ id: z.uuid() });
+const esquemaCedulaActiva = z.object({
+  cedula: esquemaEnvio.shape.cedula,
+  excluir: z.uuid().nullable().default(null),
+});
 const esquemaLista = z.object({
   estado: z.enum(ESTADOS as [string, ...string[]]).optional(),
   limite: z.coerce.number().int().min(1).max(200).default(50),
@@ -47,16 +51,44 @@ export function rutasSolicitud(app: FastifyInstance, ctx: ModuleContext, servici
     }),
   );
 
+  /**
+   * Frente y reverso de documentos distintos: el envío se deshizo, pero el intento queda en la
+   * auditoría (en su propia transacción, sin valores).
+   */
+  async function auditandoNoCoincide<T>(req: Parameters<typeof ctx.conTransaccion>[0], fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof ErrorDocumentoNoCoincide) {
+        await ctx.conTransaccion(req, (db) =>
+          ctx.auditarLectura(db, { entidad: 'solicitudes', entidadId: e.solicitudId, accion: 'documento_no_coincide' }),
+        );
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * Paso 1 de "Nueva solicitud": ¿la cédula ya tiene una solicitud activa? La cédula va en el
+   * cuerpo (nunca en la URL). Responde solo sí o no, como el rechazo `solicitud_duplicada`.
+   */
+  app.post('/cedula-activa', { preHandler: ctx.requierePermiso([CREAR, CORREGIR]) }, async (req) => {
+    const { cedula, excluir } = parsear(esquemaCedulaActiva, req.body);
+    return ctx.conTransaccion(req, async (db) => ({ activa: await servicio.cedulaActiva(db, cedula, excluir) }));
+  });
+
   app.post('/solicitudes', { preHandler: ctx.requierePermiso(CREAR) }, async (req, reply) => {
     const d = parsear(esquemaEnvio, req.body);
-    const r = await ctx.conTransaccion(req, (db) => servicio.enviar(db, actor(req), d, 'online'));
+    const r = await auditandoNoCoincide(req, () =>
+      ctx.conTransaccion(req, (db) => servicio.enviar(db, actor(req), d, 'online')),
+    );
     return reply.code(201).send(r);
   });
 
   app.post('/solicitudes/:id/reenviar', { preHandler: ctx.requierePermiso(CORREGIR) }, async (req) => {
     const { id } = parsear(esquemaId, req.params);
     const d = parsear(esquemaEnvio, req.body);
-    return ctx.conTransaccion(req, (db) => servicio.reenviar(db, actor(req), id, d, 'online'));
+    return auditandoNoCoincide(req, () => ctx.conTransaccion(req, (db) => servicio.reenviar(db, actor(req), id, d, 'online')));
   });
 
   app.get('/solicitudes', { preHandler: ctx.requierePermiso([VER_PROPIAS, VER_TODAS]) }, async (req) => {
@@ -141,17 +173,15 @@ export function rutasSolicitud(app: FastifyInstance, ctx: ModuleContext, servici
       .send(archivo.contenido);
   });
 
-  // OCR y códigos de barras en el servidor (Windows): reenvía la imagen al servicio interno.
-  // No se guarda ni se registra nada del contenido.
-  app.post('/ocr', { preHandler: ctx.requierePermiso([CREAR, CORREGIR]) }, async (req) => {
+  // Reenvía una imagen al servicio interno de OCR. No se guarda ni se registra nada del contenido.
+  async function reenviarOcr(req: { file: (o: object) => Promise<{ toBuffer: () => Promise<Buffer> } | undefined> }, ruta: string) {
     const parte = await req.file({ limits: { fileSize: ctx.config.MAX_UPLOAD_BYTES, files: 1 } });
     if (!parte) throw new Invalida('Falta el archivo');
     const contenido = await parte.toBuffer();
     const mime = tipoImagen(contenido);
     if (!mime) throw new ErrorContrato('tipo_no_permitido', 'Solo se aceptan imágenes JPEG, PNG o WebP', 415);
-    let r: Response;
     try {
-      r = await fetch(new URL('/procesar', ctx.config.OCR_URL), {
+      return await fetch(new URL(ruta, ctx.config.OCR_URL), {
         method: 'POST',
         headers: { 'Content-Type': mime },
         body: contenido,
@@ -160,7 +190,20 @@ export function rutasSolicitud(app: FastifyInstance, ctx: ModuleContext, servici
     } catch {
       throw new ErrorContrato('ocr_no_disponible', 'El servicio de OCR no está disponible', 502);
     }
+  }
+
+  // OCR y códigos de barras en el servidor (Windows).
+  app.post('/ocr', { preHandler: ctx.requierePermiso([CREAR, CORREGIR]) }, async (req) => {
+    const r = await reenviarOcr(req, '/procesar');
     if (!r.ok) throw new ErrorContrato('ocr_no_disponible', 'El servicio de OCR no pudo procesar la imagen', 502);
+    return r.json();
+  });
+
+  // Preparación del documento en el servidor (Windows): recorte, perspectiva y orientación (ADR-021).
+  app.post('/preparar', { preHandler: ctx.requierePermiso([CREAR, CORREGIR]) }, async (req) => {
+    const r = await reenviarOcr(req, '/preparar');
+    if (r.status === 422) throw new ErrorContrato('documento_no_detectado', 'No se detectó un documento en la imagen', 422);
+    if (!r.ok) throw new ErrorContrato('ocr_no_disponible', 'El servicio de OCR no pudo preparar la imagen', 502);
     return r.json();
   });
 }

@@ -177,7 +177,7 @@ Formato: contexto, decisión y consecuencias. Una ADR aceptada no se edita: se r
   - Scripts: `infra/scripts/{migrar,crear-cliente,actualizar-cliente,cambiar-password}.sh`.
 - **La API** recibe en compose una lista explícita de variables (sin `env_file`): ni `POSTGRES_*` ni `MIGRADOR_*`. Su esquema de configuración (`cargarConfig`) no las define. En runtime solo usa `cobro_api_control` (SELECT en `tenants` y `tenant_modules`) y el rol de cada cliente. La retención también usa el rol de cada cliente.
 - **Restore:** recrea las bases a nombre del migrador (`createdb -O`, `pg_restore --role`), re-aplica su contraseña y le da `ADMIN` sobre los roles de la plataforma. Después se corre `migrar`.
-- **Config por cliente:** el yaml del cliente declara `moneda: {codigo, decimales}` y `modulos.<id>.config`. `crear-cliente`/`actualizar-cliente` guardan la moneda en `tenants.moneda_codigo/moneda_decimales` y la config en `tenant_modules.config` (jsonb, validada por `validarConfig` del backend del módulo). La API la entrega en `/me` (`config_modulos`, `moneda`). La moneda también va embebida en `BuildConfig`.
+- **Config por cliente** (actualizado por ADR-022: el yaml es la semilla y lo editado vive en la base del cliente): el yaml del cliente declara `moneda: {codigo, decimales}` y `modulos.<id>.config`. `crear-cliente`/`actualizar-cliente` guardan la moneda en `tenants.moneda_codigo/moneda_decimales` y la config en `tenant_modules.config` (jsonb, validada por `validarConfig` del backend del módulo). La API la entrega en `/me` (`config_modulos`, `moneda`). La moneda también va embebida en `BuildConfig`.
 - **Permisos por defecto:** `module.yaml` puede declarar `default_roles: {rol: [permisos]}`. Un permiso nuevo se asigna a `jefe` y a esos roles. Si después se le quita a un rol, no vuelve a asignarse.
 
 **Consecuencias.**
@@ -326,3 +326,94 @@ Formato: contexto, decisión y consecuencias. Una ADR aceptada no se edita: se r
 - Figtree no trae el glifo ₡: el sistema lo dibuja con su fuente.
 - El QR del reverso de la cédula CR no se decodifica: su contenido no está documentado.
 
+---
+
+**Actualización (Ajustes 2).** Se quitó el selector manual "Documento": el tipo lo reconoce la lectura y, si no se puede (con más de un tipo posible), la lectura falla y se pide otra foto. El formato del número lo define cada extractor de país.
+
+## ADR-020 — Una sola transición de modal, en core
+
+**Contexto.** ADR-019 usó las hojas Cupertino del SDK y "Nueva solicitud" era un modal. Se pidió que "Nueva solicitud" sea una pantalla normal y que todos los modales (selectores, fiador, nota, fecha, país, origen de la imagen, vista previa, confirmaciones) compartan una transición propia, definida en un solo lugar.
+
+**Decisión.**
+- `CobroModal.mostrar` / `CobroHoja.mostrar` (`packages/core/lib/src/theme/hojas.dart`) empujan una `RutaModalCobro`. Es un `PageRoute` no opaco: Flutter solo delega la transición de la ruta de fondo (`delegatedTransition`) entre `PageRoute`.
+- Ruta de fondo: escala 0.92, baja 14 px, radio 20 y una capa negra al 18 %, sobre fondo negro. Modal: entra desde abajo, con radio superior 20 y barra de arrastre. 480 ms, `Cubic(0.32, 0.72, 0, 1)`. Todo sale de `CobroTokens.efectos`.
+- Se cierra con la X, deslizando hacia abajo (sigue al dedo sin curva; se cierra si se suelta por debajo del 70 % o rápido), tocando fuera o con "atrás".
+- Escritorio (Windows, macOS, Linux): mismo efecto, modal centrado, ancho máximo 480 y sin barra de arrastre.
+- "Reducir movimiento" del sistema: fundido de 200 ms y el fondo solo se oscurece.
+- Un modal sobre otro no vuelve a encoger al de abajo (misma `delegatedTransition`).
+- `tools/test/estilo_test.dart` falla si la app o un módulo llama a `showModalBottomSheet`, `showDialog`, `showGeneralDialog`, `showCupertinoSheet`, `showCupertinoModalPopup`, `showDatePicker`, `showTimePicker` o crea rutas de diálogo propias.
+- "Nueva solicitud" y "Corregir solicitud" son rutas normales de go_router con botón "volver". Se retiró `CobroPaginaHoja`.
+
+**Consecuencias.**
+- Cambiar la transición = cambiar `hojas.dart` y los tokens; los módulos no se tocan.
+- Con contenido desplazable, arrastrar sobre la lista la desplaza: el modal se cierra arrastrando desde el encabezado o la barra.
+
+## ADR-021 — Preparación de la foto del documento y medición de precisión
+
+**Contexto.** Las fotos de cédula llegan inclinadas, con fondo (mesa, hojas rayadas), giradas o con mucho margen. La lectura (OCR, MRZ, códigos) fallaba o salía con poca confianza, y no había forma de medir si un cambio la mejoraba.
+
+**Decisión — preparación.**
+- Orden fijo: preparar → previsualizar → analizar → comprimir → guardar. La foto preparada reemplaza a la original, que no se guarda en ningún lado.
+- Detección: sobre una copia de 800 px, contornos casi rectangulares (rectangularidad ≥ 0.85, proporción 1.35–1.85, que no toquen dos bordes de la foto) en 11 mapas: Canny en tres umbrales y Otsu de gris, saturación, L y b (normal e invertido). Gana el de mejor puntaje (rectangularidad, cercanía a la proporción ID-1 85,6/54 y área).
+- Sin contorno: si toda la foto ya tiene la proporción ID-1 (±0.035), es el escáner del sistema y se usa completa; si no, plan B por contenido: bordes sin trazos finos y largos (rayas del papel) ni lo que toca el marco, cerrados en bloques; el bloque mayor más los vecinos, con 6 % de margen y llevado a la proporción ID-1.
+- Esquinas: entre las aproximaciones de 4 lados del casco y su rectángulo mínimo gana la de mayor IoU con el casco. Una esquina redondeada o en sombra hacía que `approxPolyDP` dejara fuera un trozo de la tarjeta (en un reverso cortaba la MRZ), y el rectángulo mínimo deforma una tarjeta en perspectiva.
+- Recorte con `warpPerspective` (lado largo horizontal, ≤ 2000 px). Orientación 0°/180° por contenido: gana la que lee más texto con confianza (Tesseract `psm 11` en el servidor; ML Kit en el equipo, descartando palabras con ángulo > 90°). Sin texto legible (puntaje < 3): "No encontramos el documento" y no se puede usar.
+- Android/iOS: OpenCV por FFI (`dartcv4`, solo `imgproc` e `imgcodecs`). Windows: servicio `ocr` (`POST /preparar`, OpenCV de Python). Mismos umbrales en los dos; las pruebas de `tool/precision` comparan ambos con el set.
+- El análisis corre sobre la foto preparada a resolución completa; se retiró la "versión de lectura" de 2400 px.
+- Mientras se analiza, `CobroAnalisisDocumento` (core, `theme/analisis.dart`, `CustomPainter`) envuelve la miniatura: una línea de luz con brillo azul-violeta la recorre de arriba abajo en bucle (`duracionBarrido`) y el borde lleva un gradiente azul → violeta → azul que gira (`duracionGiro`). Al terminar, el borde pasa al color del resultado (verde, ámbar o rojo) en `duracionResultado` (300 ms). Colores, grosor y duraciones en `CobroTokens.efectos`. Con "reducir movimiento" no hay barrido ni giro y el color cambia sin transición.
+- El texto bajo las miniaturas es el paso real que corre, avisado por el lector (`LectorDocumento.leer(alPaso:)`): "Detectando documento…" (preparación), "Leyendo código de barras…", "Leyendo el texto…", "Buscando el rostro…" (ML Kit; en el servidor códigos y texto van juntos: "Leyendo código de barras y texto…"), "Extrayendo datos…" y "Verificando coincidencias…" (solo si ya hay otra imagen leída). Sin pasos falsos ni esperas inventadas; el lector de pantalla anuncia cada paso.
+
+**Decisión — medición.**
+- Set de prueba con documentos reales **fuera del repo** (carpeta en `.gitignore`, nunca se sube): `<id>.jpg` + `esperado.json`.
+- `tool/precision/medir_precision_test.dart` (servidor, por `docker exec`) y `app/integration_test/precision_mlkit_test.dart` (ML Kit en un emulador propio; las imágenes se copian a `/data/local/tmp` y se borran al terminar). El reporte trae por campo acierto, aceptado sin revisar y "falso seguro" (mal con confianza alta), y la forma de cada fallo (largo o palabras que coinciden). Nunca valores.
+
+**Consecuencias.**
+- Un cambio en la detección se hace en `infra/ocr/preparacion.py` y en `modules/solicitud/lib/src/preparacion/geometria.dart`, y se vuelve a medir.
+- `dartcv4` descarga en el build el OpenCV precompilado de su autor (GitHub releases) sin fijar hash; el paquete va con versión fija en `pubspec.lock`. El APK crece por las librerías nativas de OpenCV.
+- Preparar en el equipo agrega ~0,1–0,3 s más dos lecturas de ML Kit para la orientación.
+
+---
+
+## ADR-022 — Configuración por módulo con esquema declarativo
+
+**Contexto.** La config de cada módulo salía del yaml del cliente y `actualizar-cliente` la pisaba en cada corrida. Se pidió que el jefe la edite (`PUT /config/modulos/:id`), con un esquema que diga cómo mostrar y validar cada campo y quién puede cambiarlo. La API solo puede leer la base de control (ADR-014), donde vivía la config.
+
+**Decisión.**
+- **Esquema declarativo** en el core (`backend/core/src/modules/config_declarada.ts`, exportado en el SDK): `declararConfig(forma, meta, reglas)`. `forma` es un `z.object` con el tipo de cada campo. `meta` trae por campo `etiqueta`, `descripcion`, `control` (`lista` | `numero` | `moneda` | `seleccion` | `interruptor`), `defecto`, `editor` (`jefe` | `superadmin`) y, para selección, `opciones` fijas o `{campo}` (las da otra lista, p. ej. `metodo_por_defecto` sale de `metodos`). `reglas` son validaciones entre campos. No arranca si un campo no tiene metadatos o viceversa. Valida en modo estricto, completa los defectos y nunca repite valores en los errores.
+- El módulo exporta `config` en su `index.ts`; `crear-cliente` / `actualizar-cliente` y la API validan con él (se mantiene `validarConfig` para módulos sin esquema).
+- **La base manda.** El yaml es la semilla: `crear-cliente` la guarda en `tenant_modules.config`; `actualizar-cliente` la escribe solo al habilitar un módulo. `--forzar-config` reemplaza la semilla y borra lo editado (evento `config.forzada` en la auditoría del cliente).
+- **Lo editado vive en la base del cliente**, tabla `config_modulos` (`id` del módulo, `config`, `version`), que el rol del cliente sí puede escribir. Así la API sigue sin escribir en control (ADR-014). Config efectiva = la editada o, si no hay, la semilla; con los defectos del esquema.
+- **Rutas del core:**
+  - `GET /config/modulos` (cualquier usuario del cliente, no tiene secretos): por módulo, `version` y sus campos con metadatos, `valor`, opciones resueltas y `editable` para quien pregunta.
+  - `PUT /config/modulos/:id` (permiso `config.editar`, del core, para `jefe`): `{valores, version?}` con solo lo que cambia; `null` quita un campo opcional. 409 `config_desactualizada` si la versión no coincide, 403 `campo_solo_superadmin` si cambia un campo de la plataforma (el mismo valor no es cambio), 400 `campo_desconocido` / `config_invalida`. Se audita `config.editar` con los nombres de los campos cambiados, sin valores, además del trigger de la tabla.
+  - `/me` (`config_modulos`) y `ctx.configCliente` del módulo entregan la efectiva.
+- **App:** lee la config al iniciar sesión (`/me`) y después de cada sync (`MotorSync.alTerminar` → `ServicioAuth.actualizarConfig`, `GET /config/modulos`). Sin conexión queda la anterior. Ningún valor configurable va fijo en la app (se quitaron los `'CO'` por defecto de `ConfigSolicitud`).
+
+**Consecuencias.**
+- Los campos `superadmin` hoy solo se cambian con el yaml y `--forzar-config`: la API todavía no tiene sesiones de superadmin.
+- Un campo nuevo con `defecto` aplica a los clientes existentes sin migración. Uno obligatorio sin defecto exige `--forzar-config` con el yaml completo; mientras tanto se entrega la config tal cual.
+- Cambiar la config ya no requiere desplegar ni correr comandos; cambiar su forma sí (es código del módulo).
+- `backend/core/test/config_modulos.test.ts` cubre la declaración, los permisos, las versiones, la validación sin valores, la auditoría y `--forzar-config`.
+
+---
+
+## ADR-023 — Motor de OCR del servidor: Tesseract (comparado con PaddleOCR)
+
+**Contexto.** P7 (Ajustes 2) pidió comparar PaddleOCR con Tesseract en el servicio `ocr` con el mismo set de documentos reales (ADR-021) y quedarse con el mejor.
+
+**Prueba.** Contenedor aparte, fuera del repo, igual al servicio `ocr` salvo la función `ocr()`. Usó PaddleOCR 3.8 (PP-OCRv6, `lang=es`, CPU, sin oneDNN, que fallaba con Paddle 3.3) y la misma preparación, pasadas, extractor y validaciones. Se midió con `tool/precision/medir_precision_test.dart` (`COBRO_CONTENEDOR_OCR`). Set: 5 imágenes de 3 documentos (cédula CR ×2, DIMEX).
+
+| | Tesseract, 4 pasadas | PaddleOCR, 4 pasadas | PaddleOCR, 1 pasada |
+|---|---|---|---|
+| Acierto por documento (5 campos) | 100 % | 100 % | 67–100 % (nombres DIMEX vacío) |
+| Falso seguro | 0 % | 0 % | 0 % |
+| Campos por imagen sin revisar | 40–100 % | 100 % | 40–100 % |
+| Tiempo por imagen | ~2 s | ~90 s | ~15 s |
+| Memoria del servicio | ~85 MB | ~950 MB | ~950 MB |
+| Imagen Docker | ~0,7 GB | ~2,5 GB (+ modelos descargados al arrancar) | ídem |
+
+**Decisión.** Se queda Tesseract. Con el mismo acierto, PaddleOCR pide revisar menos campos, pero tarda unas 45 veces más en CPU (el usuario espera la lectura frente a la miniatura), usa unas 10 veces más memoria y baja modelos al arrancar. Con una sola pasada, para acercar el tiempo, acierta menos que Tesseract con cuatro.
+
+**Consecuencias.**
+- Se puede revisar si el servidor tiene GPU o si el set crece y Tesseract cae: el contenedor de prueba se rehace con el Dockerfile y `servidor_paddle.py` descritos aquí (reemplaza `servidor.ocr`).
+- Con 5 imágenes, la medición dice poco de la generalidad: los ajustes de P7 pueden estar adaptados a este set. Cada imagen real nueva que se agregue al set mejora la estimación.

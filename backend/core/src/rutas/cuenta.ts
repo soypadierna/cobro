@@ -4,6 +4,7 @@ import { hashPassword, validarFortaleza } from '../auth/passwords.js';
 import { conTransaccion, exigirPermiso } from '../auth/sesion.js';
 import { auditarEvento } from '../auditoria/lecturas.js';
 import type { Tenants } from '../db/tenants.js';
+import type { ResolverConfig } from './config.js';
 import { ErrorApi, noEncontrado, solicitudInvalida } from '../http/errores.js';
 import { parsear } from '../http/validar.js';
 
@@ -21,7 +22,12 @@ const esquemaAuditoria = z.object({
 });
 
 /** Rutas del núcleo: sesión actual, usuarios, dispositivos, auditoría. */
-export function rutasCuenta(app: FastifyInstance, autenticar: preHandlerHookHandler, tenants: Tenants): void {
+export function rutasCuenta(
+  app: FastifyInstance,
+  autenticar: preHandlerHookHandler,
+  tenants: Tenants,
+  config: ResolverConfig,
+): void {
   const con = (permiso: string): preHandlerHookHandler[] => [autenticar, exigirPermiso(permiso)];
 
   app.get('/me', { preHandler: [autenticar] }, async (req) => {
@@ -37,9 +43,9 @@ export function rutasCuenta(app: FastifyInstance, autenticar: preHandlerHookHand
       dispositivo_id: s.dispositivoId,
       permisos: [...s.permisos].sort(),
       modulos: info?.modulos ?? [],
-      // Config de cada módulo (tenant_modules.config) y moneda del cliente: la app la guarda
-      // cifrada para trabajar offline. No contiene secretos.
-      config_modulos: info?.configModulos ?? {},
+      // Config efectiva de cada módulo (la editada o la semilla del yaml, ADR-022) y moneda del
+      // cliente: la app la guarda cifrada para trabajar offline. No contiene secretos.
+      config_modulos: info ? await config.todas(s.pool, info) : {},
       moneda: info?.moneda ?? null,
     };
   });

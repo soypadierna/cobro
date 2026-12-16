@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../formato.dart' show identificacionValida;
+
 /// Campos que se intentan extraer de un documento de identidad.
 enum CampoDocumento { cedula, nombres, apellidos, fechaNacimiento }
 
@@ -136,6 +138,17 @@ abstract class ExtractorDocumento {
   /// Tipos de identificación que reconoce; el primero es el que se asume si no se reconoce.
   List<String> get identificaciones;
 
+  /// Número de identificación con espacios para mostrarlo (nunca puntos ni guiones). Lo que no
+  /// sean solo dígitos se devuelve tal cual.
+  String formatear(String numero, String identificacion) {
+    final limpio = numero.replaceAll(RegExp(r'[\s.\-]'), '');
+    if (limpio.isEmpty || !RegExp(r'^\d+$').hasMatch(limpio)) return numero.trim();
+    return formatearDigitos(limpio, identificacion);
+  }
+
+  @protected
+  String formatearDigitos(String digitos, String identificacion);
+
   @protected
   ResultadoExtraccion extraerPasada(LecturaDocumento l);
 
@@ -150,14 +163,78 @@ abstract class ExtractorDocumento {
       final confianza = iguales.length >= 2 && iguales.every((c) => c.confianza >= 0.4)
           ? math.max(mejor.confianza, _consenso)
           : mejor.confianza;
-      campos[campo] = ValorExtraido(mejor.valor, confianza, mejor.fuente);
+      // La MRZ no lleva tildes ni Ñ: si otra pasada leyó lo mismo con ellas (lo impreso), se usa esa.
+      final valor = iguales.map((c) => c.valor).reduce((a, b) => _tildes(b) > _tildes(a) ? b : a);
+      campos[campo] = ValorExtraido(valor, confianza, mejor.fuente);
     }
+    final identificacion = _masComun([for (final p in parciales) ?p.identificacion]);
     return ResultadoExtraccion(
-      campos: campos,
-      identificacion: _masComun([for (final p in parciales) ?p.identificacion]),
+      campos: validarCampos(campos, pais: pais, tipo: identificacion ?? identificaciones.first),
+      identificacion: identificacion,
       lado: _masComun([for (final p in parciales) ?p.lado]),
     );
   }
+}
+
+/// Confianza de un campo que no pasa su validación: queda dudoso (se pide revisar).
+const confianzaInvalido = 0.4;
+
+/// Validaciones cruzadas de lo extraído: un valor que no las pasa se marca dudoso, nunca se da
+/// por bueno. Número con el formato del país y tipo; fecha real de una persona de 18 a 100 años;
+/// nombres y apellidos solo con letras.
+Map<CampoDocumento, ValorExtraido> validarCampos(
+  Map<CampoDocumento, ValorExtraido> campos, {
+  required String pais,
+  required String tipo,
+  DateTime? hoy,
+}) {
+  bool valido(CampoDocumento c, String v) => switch (c) {
+        CampoDocumento.cedula => identificacionValida(v, pais: pais, tipo: tipo),
+        CampoDocumento.fechaNacimiento => _fechaIsoValida(v, hoy ?? DateTime.now()),
+        CampoDocumento.nombres || CampoDocumento.apellidos =>
+          RegExp(r"^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+(?:[ '\-][A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+)*$").hasMatch(v.trim()) &&
+              !v.toUpperCase().split(RegExp(r"[ '\-]")).any(_sinEnie.contains),
+      };
+  return {
+    for (final e in campos.entries)
+      e.key: valido(e.key, e.value.valor)
+          ? e.value
+          : ValorExtraido(e.value.valor, math.min(e.value.confianza, confianzaInvalido), e.value.fuente),
+  };
+}
+
+/// Apellidos que casi siempre llevan Ñ, escritos sin ella. La MRZ no tiene Ñ y ML Kit suele leer
+/// la impresa como N: leídos así, se pide revisar (no se corrigen: "PENA" también existe).
+const _sinEnie = {
+  'NUNEZ', 'IBANEZ', 'PENA', 'MUNOZ', 'ZUNIGA', 'CASTANEDA', 'ORDONEZ', 'BOLANOS', 'AVENDANO', 'YANEZ',
+  'MONTANO', 'PATINO', 'BRICENO', 'CARRENO', 'ACUNA', 'MUNIZ', 'PENALOZA', 'PENARANDA', 'SALDANA',
+  'CEDENO', 'LONDONO', 'GUDINO', 'QUINONEZ', 'QUINONES', 'CASTANO', 'CABANAS', 'ORDUNA', 'MONTANEZ',
+};
+
+bool _fechaIsoValida(String iso, DateTime hoy) {
+  final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(iso);
+  return m != null && _fechaNacimientoValida(int.parse(m[3]!), int.parse(m[2]!), int.parse(m[1]!), hoy) != null;
+}
+
+/// Letras con tilde o Ñ (las que la MRZ pierde).
+int _tildes(String s) {
+  final base = sinTildes(s);
+  final m = s.toUpperCase();
+  var n = 0;
+  for (var i = 0; i < m.length && i < base.length; i++) {
+    if (m[i] != base[i]) n++;
+  }
+  return n;
+}
+
+String _grupos(String d, int n, {required bool desdeDerecha}) {
+  final b = StringBuffer();
+  for (var i = 0; i < d.length; i++) {
+    final corte = desdeDerecha ? (d.length - i) % n == 0 : i % n == 0;
+    if (i > 0 && corte) b.write(' ');
+    b.write(d[i]);
+  }
+  return b.toString();
 }
 
 T? _masComun<T>(List<T> v) {
@@ -272,10 +349,8 @@ Mrz? leerMrzTd1(String texto, {DateTime? hoy}) {
       unidas.add(l);
     }
   }
-  final candidatas = unidas
-      .where((l) => l.length >= 26)
-      .map((l) => l.length >= 30 ? l.substring(0, 30) : l.padRight(30, '<'))
-      .toList();
+  final leidas = unidas.where((l) => l.length >= 26).toList();
+  final candidatas = [for (final l in leidas) l.length >= 30 ? l.substring(0, 30) : l.padRight(30, '<')];
   for (var i = 0; i + 2 < candidatas.length; i++) {
     var (l1, l2, l3) = (candidatas[i], candidatas[i + 1], candidatas[i + 2]);
     final pais = l1.substring(2, 5);
@@ -300,7 +375,9 @@ Mrz? leerMrzTd1(String texto, {DateTime? hoy}) {
       fechaNacimiento: '${siglo + yy}-${nacimiento.substring(2, 4)}-${nacimiento.substring(4, 6)}',
       numeroDocumento: numero.replaceAll('<', ''),
       compuestoValido: _control(compuesto, l2[29]),
-      nombresCompletos: l3.endsWith('<'),
+      // Completos solo si lo leído termina en relleno: una línea que acaba en letra está truncada
+      // (o el OCR perdió un carácter y se rellenó aquí: tampoco se sabe si sigue).
+      nombresCompletos: leidas[i + 2].endsWith('<'),
       lineaNombres: l3,
     );
   }
@@ -308,6 +385,16 @@ Mrz? leerMrzTd1(String texto, {DateTime? hoy}) {
 }
 
 /// Hay líneas con forma de MRZ (aunque no validen): la imagen es un reverso.
+/// Lado de una imagen por su contenido: con código de barras o MRZ es el reverso; si no, lo que
+/// diga el extractor del país (etiquetas del frente); si no, rostro y texto son el frente. El rostro
+/// solo no basta: el reverso de la cédula de Costa Rica trae una foto pequeña.
+LadoDocumento? ladoPorContenido(LecturaDocumento l, ResultadoExtraccion r) {
+  if (l.codigos.isNotEmpty || l.porPasada.any(pareceMrz)) return LadoDocumento.reverso;
+  if (r.lado != null) return r.lado;
+  if (l.rostro != null && l.lineas.isNotEmpty) return LadoDocumento.frente;
+  return null;
+}
+
 bool pareceMrz(LecturaDocumento l) => l.lineas.any(
       (x) =>
           RegExp(r'<{3,}').hasMatch(x.texto) ||
@@ -386,6 +473,8 @@ final _letras = RegExp(r'[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]');
 String limpiarNombre(String s) {
   final palabras = <String>[];
   for (var p in s.trim().split(RegExp(r'\s+'))) {
+    // La I mayúscula pegada a la etiqueta ("Nombre:ISABEL") sale como ¡, | o !.
+    p = p.replaceFirstMapped(RegExp(r'^[¡|!]([A-ZÁÉÍÓÚÜÑ]{2,})$'), (m) => 'I${m[1]}');
     while (p.isNotEmpty && !_letras.hasMatch(p[0])) {
       p = p.substring(1);
     }
@@ -412,7 +501,12 @@ ValorExtraido? _valorEtiqueta(LecturaDocumento l, RegExp etiqueta, {bool siguien
     // sinTildes conserva la longitud: la posición vale para el texto original (con Ñ y tildes).
     final m = etiqueta.firstMatch(sinTildes(lineas[i].texto));
     if (m == null) continue;
-    final resto = limpiarNombre(lineas[i].texto.substring(m.end));
+    // El \W* de la etiqueta se come la I leída como ¡, | o !: se le devuelve al valor.
+    var fin = m.end;
+    while (fin > m.start && '¡|!'.contains(lineas[i].texto[fin - 1])) {
+      fin--;
+    }
+    final resto = limpiarNombre(lineas[i].texto.substring(fin));
     if (resto.isNotEmpty) return ValorExtraido(resto, lineas[i].confianza ?? l.confianza ?? 0.5, FuenteExtraccion.ocr);
     if (siguiente && i + 1 < lineas.length) {
       final v = limpiarNombre(lineas[i + 1].texto);
@@ -449,6 +543,10 @@ class ExtractorColombia extends ExtractorDocumento {
 
   @override
   List<String> get identificaciones => const [TiposIdentificacion.cedula];
+
+  /// Miles desde la derecha: "1 234 567 890".
+  @override
+  String formatearDigitos(String d, String identificacion) => _grupos(d, 3, desdeDerecha: true);
 
   static final _cedula = RegExp(r'(?<![\d.])(\d{1,3}(?:\.\d{3}){1,3}|\d{6,10})(?![\d.])');
 
@@ -507,22 +605,45 @@ class ExtractorCostaRica extends ExtractorDocumento {
   @override
   List<String> get identificaciones => const [TiposIdentificacion.cedula, TiposIdentificacion.dimex];
 
+  /// Cédula (9 dígitos): "1 1234 0567". DIMEX: de a 4 desde la izquierda, "1558 1234 5678".
+  @override
+  String formatearDigitos(String d, String identificacion) {
+    if (identificacion == TiposIdentificacion.dimex) return _grupos(d, 4, desdeDerecha: false);
+    if (d.length == 9) return '${d.substring(0, 1)} ${d.substring(1, 5)} ${d.substring(5)}';
+    return d;
+  }
+
   static final _cedula = RegExp(r'(?<![\d<])([1-9])[\s.\-]?(\d{4})[\s.\-]?(\d{4})(?![\d<])');
   static final _dimex = RegExp(r'(?<!\d)(1\d{10,11})(?!\d)');
   static final _esDimex = RegExp(r'MIGRACI|EXTRANJER|DGME|DIMEX|RESIDENTE|EXPEDIENTE');
   static final _esCedula = RegExp(r'TRIBUNAL|ELECCIONES|CEDULA DE IDENTIDAD|\dAPEL+I?DO\b|\d\W{1,2}APEL+I?DO\b');
   static final _nacimiento = RegExp(r'N[AE]C\W{0,3}(\d{2})\W?(\d{2})\W?(\d{4})');
+  static final _fechaSinEtiqueta = RegExp(r'(?<!\d)(\d{2})[\s/.\-]?(\d{2})[\s/.\-]?(\d{4})(?!\d)');
+  static final _vigencia = RegExp(r'VENC|VIGEN|EMISI|EXPEDI|CADUC');
+
+  /// Cédula del QR del reverso: una URL de verificación del TSE con el número en `cedula`. Se lee
+  /// aquí, en el equipo; la URL nunca se abre. Solo de ese emisor (otro QR no cuenta).
+  static String? cedulaDeQr(List<CodigoLeido> codigos) {
+    for (final c in codigos) {
+      final u = Uri.tryParse(c.texto.trim());
+      if (u == null || u.scheme != 'https' || !(u.host == 'tse.go.cr' || u.host.endsWith('.tse.go.cr'))) continue;
+      final n = u.queryParameters['cedula'];
+      if (n != null && RegExp(r'^[1-9]\d{8}$').hasMatch(n)) return n;
+    }
+    return null;
+  }
 
   @override
   ResultadoExtraccion extraerPasada(LecturaDocumento l) {
     final r = <CampoDocumento, ValorExtraido>{};
     final texto = sinTildes(l.texto);
     final mrz = leerMrzTd1(l.texto);
-    final reverso = mrz != null || pareceMrz(l);
-    final dimex = _esDimex.hasMatch(texto);
+    final qr = cedulaDeQr(l.codigos);
+    final reverso = mrz != null || qr != null || pareceMrz(l);
+    final dimex = qr == null && _esDimex.hasMatch(texto);
     final identificacion = dimex
         ? TiposIdentificacion.dimex
-        : (mrz?.pais == 'CRI' || _esCedula.hasMatch(texto) ? TiposIdentificacion.cedula : null);
+        : (qr != null || mrz?.pais == 'CRI' || _esCedula.hasMatch(texto) ? TiposIdentificacion.cedula : null);
 
     // Fecha: la de la MRZ (con dígito de control) o la de la etiqueta "Nac".
     if (mrz != null) {
@@ -537,11 +658,39 @@ class ExtractorCostaRica extends ExtractorDocumento {
             ValorExtraido(f, math.min(linea.confianza ?? l.confianza ?? 0.5, _topeOcr), FuenteExtraccion.ocr);
         break;
       }
+      // El DIMEX la imprime sin etiqueta (en la línea de la nacionalidad), junto a la de emisión y
+      // la de vencimiento: vale solo si es la única fecha de una persona de 18 a 100 años, fuera de
+      // las líneas de vencimiento/emisión. Sin etiqueta, se pide revisar.
+      if (!r.containsKey(CampoDocumento.fechaNacimiento)) {
+        final fechas = <String, double>{};
+        for (final linea in l.lineas) {
+          final t = sinTildes(linea.texto);
+          if (_vigencia.hasMatch(t)) continue;
+          for (final m in _fechaSinEtiqueta.allMatches(t)) {
+            final f = _fechaNacimientoValida(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!), DateTime.now());
+            if (f != null) fechas[f] = linea.confianza ?? l.confianza ?? 0.5;
+          }
+        }
+        if (fechas.length == 1) {
+          r[CampoDocumento.fechaNacimiento] = ValorExtraido(
+            fechas.keys.single,
+            math.min(fechas.values.single, 0.6),
+            FuenteExtraccion.ocr,
+          );
+        }
+      }
     }
 
-    // Número: el de la MRZ (dígito de control) o el impreso.
-    if (mrz != null && mrz.pais == 'CRI' && RegExp(r'^[1-9]\d{8}$').hasMatch(mrz.numeroDocumento)) {
-      r[CampoDocumento.cedula] = ValorExtraido(mrz.numeroDocumento, 0.95, FuenteExtraccion.mrz);
+    // Número: el del QR (código primero), el de la MRZ (dígito de control) o el impreso.
+    final numeroMrz = mrz != null && mrz.pais == 'CRI' && RegExp(r'^[1-9]\d{8}$').hasMatch(mrz.numeroDocumento)
+        ? mrz.numeroDocumento
+        : null;
+    if (qr != null) {
+      // Si la MRZ dice otro número, alguno está mal: se pide revisar.
+      r[CampoDocumento.cedula] =
+          ValorExtraido(qr, numeroMrz == null || numeroMrz == qr ? 0.97 : 0.5, FuenteExtraccion.codigo);
+    } else if (numeroMrz != null) {
+      r[CampoDocumento.cedula] = ValorExtraido(numeroMrz, 0.95, FuenteExtraccion.mrz);
     } else {
       for (final linea in l.lineas.where((x) => !x.texto.contains('<'))) {
         final m = dimex ? _dimex.firstMatch(linea.texto) : _cedula.firstMatch(linea.texto);

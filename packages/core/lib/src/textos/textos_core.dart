@@ -26,6 +26,8 @@ abstract final class TextosCore {
   static const volverAlInicio = 'Volver al inicio';
   static const volver = 'Volver';
   static const cerrar = 'Cerrar';
+  static const cancelar = 'Cancelar';
+  static const arrastrarParaCerrar = 'Arrastra hacia abajo para cerrar';
   static String bienvenida(String nombre) => 'Hola, $nombre';
   static String rol(String rol) => 'Rol: $rol';
 }

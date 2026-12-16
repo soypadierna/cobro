@@ -22,11 +22,19 @@ import {
   type TipoIdentificacion,
 } from './config.js';
 import type { DocumentoEnvio, Envio } from './datos.js';
+import { verificarLados, type VerificadorDocumentos } from './verificacion.js';
 
 /** Falla de una regla de negocio al enviar. El mensaje nunca incluye datos personales. */
 export class ErrorValidacion extends ErrorContrato {
   constructor(codigo: string, mensaje: string) {
     super(codigo, mensaje, 422);
+  }
+}
+
+/** Frente y reverso de documentos distintos (la ruta lo audita fuera de la transacción deshecha). */
+export class ErrorDocumentoNoCoincide extends ErrorValidacion {
+  constructor(readonly solicitudId: string) {
+    super('documento_no_coincide', 'Las imágenes no son del mismo documento');
   }
 }
 
@@ -107,12 +115,21 @@ export interface ServicioSolicitudes {
   config(db: Tx): Promise<ConfigSolicitud>;
   enviar(db: Tx, actor: Actor, d: Envio, origen: Origen): Promise<ResultadoEnvio>;
   reenviar(db: Tx, actor: Actor, id: string, d: Envio, origen: Origen): Promise<ResultadoEnvio>;
+  /**
+   * ¿Hay otra solicitud activa con esta cédula? (paso 1 de "Nueva solicitud"). [excluir]: la
+   * propia, al corregirla. Solo dice sí o no: nunca de quién es ni en qué estado.
+   */
+  cedulaActiva(db: Tx, cedula: string, excluir: string | null): Promise<boolean>;
   /** Inserta una solicitud "enviada" sin validar documentos ni reglas. Solo para pruebas. */
   insertarSinValidar(db: Tx, actor: Actor, d: Envio): Promise<string>;
   contrato: SolicitudesContract;
 }
 
-export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBackendContract): ServicioSolicitudes {
+export function crearServicio(
+  ctx: ModuleContext,
+  clientes: () => ClientesBackendContract,
+  verificar: VerificadorDocumentos,
+): ServicioSolicitudes {
   async function config(db: Tx): Promise<ConfigSolicitud> {
     return validarConfig((await ctx.configCliente(db)).config);
   }
@@ -228,6 +245,29 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
       }
     }
     return null;
+  }
+
+  /**
+   * Frente y reverso del mismo documento, verificado en el servidor. La auditoría no guarda valores.
+   * En línea el error deshace la transacción: la ruta registra el intento aparte (ErrorDocumentoNoCoincide).
+   */
+  async function lados(
+    db: Tx,
+    cfg: ConfigSolicitud,
+    solicitudId: string,
+    docs: DocumentoEnvio[],
+    origen: Origen,
+  ): Promise<ErrorValidacion | null> {
+    const r = await verificarLados(db, ctx, verificar, cfg, docs);
+    if (r === 'no_verificado') {
+      await ctx.auditarLectura(db, { entidad: 'solicitudes', entidadId: solicitudId, accion: 'documento_no_verificado' });
+      return null;
+    }
+    if (r !== 'no_coincide') return null;
+    if (origen === 'offline') {
+      await ctx.auditarLectura(db, { entidad: 'solicitudes', entidadId: solicitudId, accion: 'documento_no_coincide' });
+    }
+    return new ErrorDocumentoNoCoincide(solicitudId);
   }
 
   async function duplicada(db: Tx, hmac: Buffer, excluir: string): Promise<ErrorValidacion | null> {
@@ -412,6 +452,12 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
     config,
     contrato,
 
+    async cedulaActiva(db, cedula, excluir) {
+      const campos = await ctx.campos(db);
+      // Mismo criterio que el envío (solicitud_duplicada); sin id propio, ninguno se excluye.
+      return (await duplicada(db, campos.indice('cedula', cedula), excluir ?? '00000000-0000-0000-0000-000000000000')) !== null;
+    },
+
     async enviar(db, actor, d, origen) {
       const previa = await db.query<FilaSolicitud>(`SELECT ${COLUMNAS} FROM solicitudes WHERE id = $1`, [d.id]);
       if (previa.rows[0]) {
@@ -423,7 +469,9 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
       const { validos, error: errorDocs } = await revisarDocumentos(db, actor, d.id, d.documentos);
       const campos = await ctx.campos(db);
       const error =
-        (await validar(db, cfg, d, validos, errorDocs)) ?? (await duplicada(db, campos.indice('cedula', d.cedula), d.id));
+        (await validar(db, cfg, d, validos, errorDocs)) ??
+        (await duplicada(db, campos.indice('cedula', d.cedula), d.id)) ??
+        (await lados(db, cfg, d.id, validos, origen));
       if (error && origen === 'online') throw error;
       const estado: Estado = error ? 'devuelta' : 'enviada';
       const f = await insertar(db, actor, d, estado, error?.message ?? null);
@@ -443,7 +491,9 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
       const { validos, error: errorDocs } = await revisarDocumentos(db, actor, id, d.documentos);
       const campos = await ctx.campos(db);
       const error =
-        (await validar(db, cfg, d, validos, errorDocs)) ?? (await duplicada(db, campos.indice('cedula', d.cedula), id));
+        (await validar(db, cfg, d, validos, errorDocs)) ??
+        (await duplicada(db, campos.indice('cedula', d.cedula), id)) ??
+        (await lados(db, cfg, id, validos, origen));
       if (error) {
         if (origen === 'online') throw error;
         const r = await db.query<FilaSolicitud>(

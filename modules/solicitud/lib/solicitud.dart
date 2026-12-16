@@ -13,11 +13,12 @@ import 'src/servicio.dart';
 import 'src/textos.dart';
 
 export 'src/almacen.dart';
-export 'src/captura/captura.dart' show Captura, FuenteCaptura, LectorDocumento, fuenteCapturaProvider;
+export 'src/captura/captura.dart' show Captura, FuenteCaptura, LectorDocumento, PasoLectura, fuenteCapturaProvider, lecturaDesdeJson, lectorPlataforma, preparadorPlataforma, puntajeTextoMlKit;
 export 'src/captura/imagen.dart';
 export 'src/extraccion/extractor.dart';
 export 'src/formato.dart';
 export 'src/pantallas/nueva_solicitud.dart' show PantallaNuevaSolicitud;
+export 'src/preparacion/preparacion.dart';
 export 'src/servicio.dart';
 export 'src/telefono.dart';
 
@@ -50,20 +51,14 @@ class SolicitudModule implements AppModule {
           path: ruta,
           builder: (_, _) => const PantallaMisSolicitudes(),
           routes: [
-            GoRoute(
-              path: 'nueva',
-              pageBuilder: (_, s) => CobroPaginaHoja<bool>(key: s.pageKey, child: const PantallaNuevaSolicitud()),
-            ),
+            GoRoute(path: 'nueva', builder: (_, _) => const PantallaNuevaSolicitud()),
             GoRoute(
               path: ':id',
               builder: (_, s) => PantallaDetalleSolicitud(id: s.pathParameters['id']!),
               routes: [
                 GoRoute(
                   path: 'corregir',
-                  pageBuilder: (_, s) => CobroPaginaHoja<bool>(
-                    key: s.pageKey,
-                    child: PantallaNuevaSolicitud(solicitudId: s.pathParameters['id']),
-                  ),
+                  builder: (_, s) => PantallaNuevaSolicitud(solicitudId: s.pathParameters['id']),
                 ),
               ],
             ),

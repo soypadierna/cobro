@@ -36,6 +36,8 @@ final motorSyncProvider = Provider<MotorSync?>((ref) {
     api: auth.api,
     modulosOffline: registro.modulosOffline,
     participantes: registro.participantesSync,
+    // La config de los módulos se lee al iniciar sesión y después de cada sync (ADR-022).
+    alTerminar: auth.actualizarConfig,
   );
 });
 

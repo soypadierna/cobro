@@ -35,7 +35,7 @@ docs/                   este documento, CONTRACTS.md, DECISIONS.md, modules/_TEM
 1. **Un módulo nunca importa a otro módulo.** Solo importa `cobro_core` y se comunica por contratos (`docs/CONTRACTS.md`).
 2. **Un módulo se puede borrar** (su carpeta y su línea en `clients/<slug>.yaml`). Tras regenerar, la app compila y corre. Si otro módulo dependía de él, el build tool falla con un mensaje claro. En runtime, `RegistroModulos` muestra una pantalla de error y nunca crashea.
 3. **Cero secretos en el código.** Todo va en `infra/.env` (plantilla: `infra/.env.example`).
-4. **Cero colores, tamaños o tipografías literales en los módulos.** Todo sale de `context.tokens` (`CobroTokens`: colores, espacios, radios, tipografía, medidas) y de los componentes compartidos del core (`CobroScaffoldModal`, `CobroSegmentado`, `CobroZonaCarga`, `CobroCampo`, `CobroFilaNavegable`, `CobroFilaOpcion`, `CobroBotonPrincipal`, entre otros). El sistema visual (ADR-017) vive solo en `packages/core/lib/src/theme/`; la fuente Figtree va empaquetada en `packages/core/assets/fonts`. `tools/test/estilo_test.dart` falla si la app o un módulo usa un color o tamaño literal.
+4. **Cero colores, tamaños o tipografías literales en los módulos.** Todo sale de `context.tokens` (`CobroTokens`: colores, espacios, radios, tipografía, medidas) y de los componentes compartidos del core (`CobroScaffoldModal`, `CobroSegmentado`, `CobroZonaCarga`, `CobroCampo`, `CobroFilaNavegable`, `CobroFilaOpcion`, `CobroBotonPrincipal`, entre otros). El sistema visual (ADR-017) vive solo en `packages/core/lib/src/theme/`; la fuente Figtree va empaquetada en `packages/core/assets/fonts`. `tools/test/estilo_test.dart` falla si la app o un módulo usa un color o tamaño literal, o abre un modal sin `CobroModal` / `CobroHoja` (ADR-020).
 5. **Textos de la UI en español y centralizados:** `TextosCore` y una clase `Textos<Modulo>` por módulo.
 6. **Nada sensible en logs, URLs ni query strings:**
    - La API registra solo método, ruta sin query y status.
@@ -73,7 +73,11 @@ default_roles: { analista: [solicitud.crear], supervisor: [solicitud.ver_todas] 
 offline: true
 ```
 
-**Config del cliente** (`clients/<slug>.yaml`): además de la marca, `moneda: { codigo, decimales }` (montos enteros en la unidad mínima) y, por módulo, `modulos.<id>.config`. El backend del módulo la valida (`validarConfig`) en `crear-cliente` / `actualizar-cliente`, se guarda en `tenant_modules.config` y la app la recibe en `/me` (`Sesion.configDe(id)`).
+**Config del cliente** (`clients/<slug>.yaml`): además de la marca, `moneda: { codigo, decimales }` (montos enteros en la unidad mínima) y, por módulo, `modulos.<id>.config`. Esa config es la **semilla** (ADR-022):
+- El módulo la declara con un esquema (`declararConfig` en el SDK, exportado como `config` en su `index.ts`): tipo zod, etiqueta, descripción, control (`lista` | `numero` | `moneda` | `seleccion` | `interruptor`), defecto y editor (`jefe` | `superadmin`). Con ese esquema se valida en `crear-cliente` / `actualizar-cliente` y en la API.
+- `crear-cliente` la guarda en `tenant_modules.config` (control); `actualizar-cliente` la escribe solo para los módulos que se habilitan. Para reemplazar la de los que ya estaban: `actualizar-cliente <slug> --forzar-config` (borra también lo editado, queda auditado).
+- Después la edita el cliente: `PUT /config/modulos/:id` (permiso `config.editar`, auditado, solo campos con editor `jefe`) la guarda en `config_modulos` de la base del cliente. La API nunca escribe la base de control (ADR-014).
+- La config efectiva (la editada o la semilla, con sus defectos) llega a la app en `/me` y en `GET /config/modulos`. La app la lee al iniciar sesión y después de cada sync (`Sesion.configDe(id)`). Ningún valor configurable va fijo en la app.
 
 Las rutas del módulo quedan bajo `/m/<id>/`.
 
@@ -102,7 +106,7 @@ Luego: `cd app && flutter build apk` / `flutter build windows`. La imagen de la 
 ## 6. Multi-cliente
 
 - **Control** (`cobro_control`): `tenants`, `tenant_modules` (versión, offline, habilitado), `superadmins` y `builds`.
-- **Cliente** (`cobro_t_<slug>`): `usuarios`, `roles`, `permisos`, `roles_permisos`, `dispositivos`, `refresh_tokens`, `auditoria`, `archivos`, `sync_registros`, `sync_cambios`, `sync_ops`, más las tablas de sus módulos.
+- **Cliente** (`cobro_t_<slug>`): `usuarios`, `roles`, `permisos`, `roles_permisos`, `dispositivos`, `refresh_tokens`, `auditoria`, `archivos`, `sync_registros`, `sync_cambios`, `sync_ops`, `config_modulos` (config editada por el cliente, ADR-022), más las tablas de sus módulos.
 - **Rol PostgreSQL por cliente**, con `CONNECT` solo sobre su base y la contraseña derivada con HMAC (ADR-004).
 - **Resolución:** JWT (`tid`) → pool del cliente → verificación de usuario y dispositivo en esa base. La prueba `backend/core/test/aislamiento.test.ts` demuestra que un token de A no lee ni escribe en B.
 - **`crear-cliente <slug>`** crea la base y el rol, registra el cliente y sus módulos, migra el core y los módulos y crea el primer `jefe`.

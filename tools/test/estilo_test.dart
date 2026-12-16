@@ -14,10 +14,16 @@ final prohibidos = <String, RegExp>{
   'espaciado literal': RegExp(r'EdgeInsets\.\w+\([^)]*\b\d+(\.\d+)?\b'),
   'medida literal': RegExp(r'(height|width|dimension|size):\s*\d'),
   'radio literal': RegExp(r'(BorderRadius|Radius)\.circular\(\s*\d'),
+  // ADR-020: todos los modales usan CobroModal / CobroHoja (una sola transición, en core).
+  'modal fuera de core': RegExp(
+    r'\b(showModalBottomSheet|showDialog|showGeneralDialog|showCupertinoSheet|showCupertinoModalPopup|'
+    r'showCupertinoDialog|showDatePicker|showTimePicker|showBottomSheet)\s*[<(]|\b(CupertinoSheetRoute|DialogRoute|'
+    r'ModalBottomSheetRoute|RawDialogRoute)\b',
+  ),
 };
 
 void main() {
-  test('ningún módulo ni la app usan colores o tamaños literales', () {
+  test('ningún módulo ni la app usan colores o tamaños literales ni modales propios', () {
     final dirs = [
       Directory(p.join(raizRepo, 'app', 'lib')),
       for (final base in ['modules', 'modules_mock'])

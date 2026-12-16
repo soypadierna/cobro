@@ -30,27 +30,31 @@ const _contrasena = String.fromEnvironment('E2E_CONTRASENA');
 const _imagenes = String.fromEnvironment('E2E_IMAGENES');
 const _capturas = String.fromEnvironment('E2E_CAPTURAS');
 
-/// Entrega los especímenes en orden (frente, reverso) como si se eligieran de archivo.
+/// Entrega los dos especímenes a la vez, el reverso primero (el lado lo decide la lectura), como
+/// si se eligieran de archivo.
 class _FuenteArchivos implements FuenteCaptura {
-  var _i = 0;
   @override
   bool get puedeUsarCamara => false;
   @override
   Future<Captura?> tomarFoto() async => null;
   @override
-  Future<Captura?> elegirImagen() async {
-    final nombre = ['especimen_frente_rostro.jpg', 'especimen_reverso.jpg'][_i++ % 2];
-    final bytes = await File('$_imagenes${Platform.pathSeparator}$nombre').readAsBytes();
-    return Captura(bytes: bytes, origen: 'galeria', capturadoAt: DateTime.now().toUtc());
-  }
+  Future<List<Captura>> elegirImagenes(int maximo) async => [
+        for (final nombre in ['especimen_reverso.jpg', 'especimen_frente_rostro.jpg'].take(maximo))
+          Captura(
+            bytes: await File('$_imagenes${Platform.pathSeparator}$nombre').readAsBytes(),
+            origen: 'galeria',
+            capturadoAt: DateTime.now().toUtc(),
+          ),
+      ];
 }
 
 final _raiz = GlobalKey();
 final _plataforma = Platform.isAndroid ? 'android' : 'windows';
 
-Future<void> _captura(WidgetTester tester, String nombre) async {
+/// [asentar] en false para capturar una animación en curso (no termina nunca de asentarse).
+Future<void> _captura(WidgetTester tester, String nombre, {bool asentar = true}) async {
   if (_capturas.isEmpty) return;
-  await tester.pumpAndSettle();
+  if (asentar) await tester.pumpAndSettle();
   final boundary = _raiz.currentContext!.findRenderObject()! as RenderRepaintBoundary;
   await tester.runAsync(() async {
     final imagen = await boundary.toImage();
@@ -126,20 +130,34 @@ void main() {
 
     // La pantalla es una hoja: la lista de solicitudes sigue debajo, con su propio Scrollable.
     final scroll = find.descendant(of: find.byType(PantallaNuevaSolicitud), matching: find.byType(Scrollable)).first;
-    for (final n in [1, 2]) {
-      await tester.tap(find.byTooltip(TextosSolicitud.agregarDocumento).first);
-      await _esperar(tester, find.text(TextosSolicitud.elegirImagen));
-      await tester.tap(find.text(TextosSolicitud.elegirImagen).last);
-      // La etiqueta (frente/reverso) la corrige la lectura: se espera la miniatura n.
-      for (var j = 0; j < 120 && find.byType(CobroMiniaturaCarga).evaluate().length < n; j++) {
-        await tester.pump(const Duration(milliseconds: 250));
-      }
-      expect(find.byType(CobroMiniaturaCarga), findsNWidgets(n));
-      // Compresión en isolate + OCR del servidor (spinner "Leyendo…").
-      for (var j = 0; j < 80 && find.text(TextosSolicitud.leyendo).evaluate().isNotEmpty; j++) {
-        await tester.pump(const Duration(milliseconds: 500));
-      }
+    // Galería: las dos imágenes a la vez, una sola vista previa con las dos fotos preparadas.
+    await tester.tap(find.byTooltip(TextosSolicitud.agregarDocumento).first);
+    await _esperar(tester, find.text(TextosSolicitud.elegirImagen));
+    await tester.tap(find.text(TextosSolicitud.elegirImagen).last);
+    await _esperar(tester, find.byKey(const Key('vista.usar')));
+    expect(find.byKey(const Key('vista.imagen.1')), findsOneWidget);
+    await _captura(tester, '${_plataforma}_vista_previa');
+    await tester.tap(find.byKey(const Key('vista.usar')));
+    // Análisis en curso: marco animado sobre la miniatura y el paso real.
+    final analisis = find.byKey(const Key('solicitud.analisis'));
+    await _esperar(tester, analisis);
+    if (tester.widget<CobroAnalisisDocumento>(analisis).resultado == null) {
+      await tester.pump(const Duration(milliseconds: 600)); // la línea a media imagen
+      await _captura(tester, '${_plataforma}_analisis', asentar: false);
     }
+    // Lectura, compresión y guardado de las dos (el "+" desaparece con el documento completo).
+    bool listo() =>
+        find.byType(CobroMiniaturaCarga).evaluate().length == 2 &&
+        find.byTooltip(TextosSolicitud.agregarDocumento).evaluate().isEmpty &&
+        analisis.evaluate().isNotEmpty &&
+        tester.widget<CobroAnalisisDocumento>(analisis).resultado != null;
+    for (var j = 0; j < 240 && !listo(); j++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    expect(find.byType(CobroMiniaturaCarga), findsNWidgets(2));
+    // Cada una a su lado por el contenido (el reverso tiene MRZ).
+    expect(find.text('Frente'), findsOneWidget);
+    expect(find.text('Reverso'), findsOneWidget);
     await _esperar(tester, find.byKey(const Key('solicitud.datos')));
     await _captura(tester, '${_plataforma}_leido');
     // Documento completo (cédula: frente y reverso): ya no hay botón "+".
@@ -182,13 +200,30 @@ void main() {
     await _esperar(tester, find.byKey(const Key('hoja.listo')));
     await _captura(tester, '${_plataforma}_fecha');
     await tester.tap(find.byKey(const Key('hoja.listo')));
+    await tester.pump(const Duration(milliseconds: 600)); // verificación de cliente y solicitud activa
+    await _esperar(tester, find.text(TextosSolicitud.pasoDe(1, 2)));
+
+    // Paso 1 de 2 listo: identidad validada, "Continuar" habilitado.
+    final continuar = find.descendant(of: find.byKey(const Key('solicitud.continuar')), matching: find.byType(FilledButton));
+    for (var i = 0; i < 40 && tester.widget<FilledButton>(continuar).onPressed == null; i++) {
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    expect(tester.widget<FilledButton>(continuar).onPressed, isNotNull);
+    expect(find.text(TextosSolicitud.numeroIdentificacion('cedula')), findsOneWidget);
+    tester.state<ScrollableState>(scroll).position.jumpTo(0);
+    await _captura(tester, '${_plataforma}_paso1');
+    await tester.tap(find.byKey(const Key('solicitud.continuar')));
+    await _esperar(tester, find.text(TextosSolicitud.pasoDe(2, 2)));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('solicitud.resumen')), findsOneWidget);
 
     await escribir('solicitud.telefono', '88887777');
     await tester.scrollUntilVisible(find.byKey(const Key('solicitud.monto')), 150, scrollable: scroll);
     await tester.enterText(find.byKey(const Key('solicitud.monto')), '250000');
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.byKey(const Key('solicitud.metodo')), 150, scrollable: scroll);
+    // metodo_por_defecto del cliente: viene elegido; se cambia para probar el selector.
+    expect(find.descendant(of: find.byKey(const Key('solicitud.metodo')), matching: find.text('Efectivo')), findsOneWidget);
     await tester.tap(find.byKey(const Key('solicitud.metodo')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Transferencia').last);
@@ -197,12 +232,10 @@ void main() {
     await tester.tap(find.byKey(const Key('solicitud.consentimiento')));
     await tester.pump(const Duration(milliseconds: 600)); // verificación de "ya es cliente"
     await tester.pumpAndSettle();
-    // Estado 3: datos desplegados, listo para enviar.
+    // Paso 2 de 2: encabezado con la identidad, crédito completo, listo para enviar.
     tester.state<ScrollableState>(scroll).position.jumpTo(0);
-    await _captura(tester, '${_plataforma}_desplegado');
+    await _captura(tester, '${_plataforma}_paso2');
 
-    // El documento queda como cédula (el espécimen no es DIMEX) y el formulario es válido.
-    expect(find.text(TextosSolicitud.numeroIdentificacion('cedula')), findsOneWidget);
     final enviar = find.descendant(of: find.byKey(const Key('solicitud.enviar')), matching: find.byType(FilledButton));
     expect(tester.widget<FilledButton>(enviar).onPressed, isNotNull);
     await tester.tap(find.byKey(const Key('solicitud.enviar')));

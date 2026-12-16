@@ -27,6 +27,23 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
+  test('después de cada sync completo avisa (la app vuelve a leer la config)', () async {
+    var avisos = 0;
+    final conAviso = MotorSync(
+      base: boveda.abierta!,
+      api: ClienteApi(config: configPrueba, http: srv.cliente),
+      modulosOffline: {'clientes'},
+      alTerminar: () async => avisos++,
+    );
+    srv.en('GET /sync/pull', (_) => json({'cambios': <Object>[], 'cursor': 0, 'hay_mas': false}));
+    await conAviso.sincronizar();
+    expect(avisos, 1);
+    // Si el sync falla, no hay aviso.
+    srv.en('GET /sync/pull', (_) => json({'codigo': 'error_interno'}, 500));
+    await expectLater(conAviso.sincronizar(), throwsA(anything));
+    expect(avisos, 1);
+  });
+
   test('solo los módulos offline pueden encolar', () async {
     await expectLater(
       motor.encolar(modulo: 'revision', entidad: 'x', entidadId: '1', operacion: 'upsert'),
