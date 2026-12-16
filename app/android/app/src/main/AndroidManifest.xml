@@ -1,9 +1,16 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- Módulo solicitud: GPS de la captura, solo si el usuario lo permite. La cámara usa el
-         escáner de documentos de ML Kit o la cámara del sistema (no requiere CAMERA). -->
+    <!-- Módulo solicitud: GPS de la captura, solo si el usuario lo permite. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <!-- Cámara propia del escaneo (ADR-026): solo CAMERA. El plugin también pide micrófono y
+         escritura en almacenamiento externo: se quitan (no se graba audio y las fotos nunca van a
+         carpetas públicas). Sin cámara la app sigue funcionando con la galería. -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove"/>
+    <uses-feature android:name="android.hardware.camera.any" android:required="false"/>
     <application
         android:label="@string/app_name"
         android:name="${applicationName}"

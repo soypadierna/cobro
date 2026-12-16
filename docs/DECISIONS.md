@@ -177,7 +177,7 @@ Formato: contexto, decisión y consecuencias. Una ADR aceptada no se edita: se r
   - Scripts: `infra/scripts/{migrar,crear-cliente,actualizar-cliente,cambiar-password}.sh`.
 - **La API** recibe en compose una lista explícita de variables (sin `env_file`): ni `POSTGRES_*` ni `MIGRADOR_*`. Su esquema de configuración (`cargarConfig`) no las define. En runtime solo usa `cobro_api_control` (SELECT en `tenants` y `tenant_modules`) y el rol de cada cliente. La retención también usa el rol de cada cliente.
 - **Restore:** recrea las bases a nombre del migrador (`createdb -O`, `pg_restore --role`), re-aplica su contraseña y le da `ADMIN` sobre los roles de la plataforma. Después se corre `migrar`.
-- **Config por cliente:** el yaml del cliente declara `moneda: {codigo, decimales}` y `modulos.<id>.config`. `crear-cliente`/`actualizar-cliente` guardan la moneda en `tenants.moneda_codigo/moneda_decimales` y la config en `tenant_modules.config` (jsonb, validada por `validarConfig` del backend del módulo). La API la entrega en `/me` (`config_modulos`, `moneda`). La moneda también va embebida en `BuildConfig`.
+- **Config por cliente** (actualizado por ADR-022: el yaml es la semilla y lo editado vive en la base del cliente): el yaml del cliente declara `moneda: {codigo, decimales}` y `modulos.<id>.config`. `crear-cliente`/`actualizar-cliente` guardan la moneda en `tenants.moneda_codigo/moneda_decimales` y la config en `tenant_modules.config` (jsonb, validada por `validarConfig` del backend del módulo). La API la entrega en `/me` (`config_modulos`, `moneda`). La moneda también va embebida en `BuildConfig`.
 - **Permisos por defecto:** `module.yaml` puede declarar `default_roles: {rol: [permisos]}`. Un permiso nuevo se asigna a `jefe` y a esos roles. Si después se le quita a un rol, no vuelve a asignarse.
 
 **Consecuencias.**
@@ -326,3 +326,191 @@ Formato: contexto, decisión y consecuencias. Una ADR aceptada no se edita: se r
 - Figtree no trae el glifo ₡: el sistema lo dibuja con su fuente.
 - El QR del reverso de la cédula CR no se decodifica: su contenido no está documentado.
 
+---
+
+**Actualización (Ajustes 2).** Se quitó el selector manual "Documento": el tipo lo reconoce la lectura y, si no se puede (con más de un tipo posible), la lectura falla y se pide otra foto. El formato del número lo define cada extractor de país.
+
+## ADR-020 — Una sola transición de modal, en core
+
+**Contexto.** ADR-019 usó las hojas Cupertino del SDK y "Nueva solicitud" era un modal. Se pidió que "Nueva solicitud" sea una pantalla normal y que todos los modales (selectores, fiador, nota, fecha, país, origen de la imagen, vista previa, confirmaciones) compartan una transición propia, definida en un solo lugar.
+
+**Decisión.**
+- `CobroModal.mostrar` / `CobroHoja.mostrar` (`packages/core/lib/src/theme/hojas.dart`) empujan una `RutaModalCobro`. Es un `PageRoute` no opaco: Flutter solo delega la transición de la ruta de fondo (`delegatedTransition`) entre `PageRoute`.
+- Ruta de fondo: escala 0.92, baja 14 px, radio 20 y una capa negra al 18 %, sobre fondo negro. Modal: entra desde abajo, con radio superior 20 y barra de arrastre. 480 ms, `Cubic(0.32, 0.72, 0, 1)`. Todo sale de `CobroTokens.efectos`.
+- Se cierra con la X, deslizando hacia abajo (sigue al dedo sin curva; se cierra si se suelta por debajo del 70 % o rápido), tocando fuera o con "atrás".
+- Escritorio (Windows, macOS, Linux): mismo efecto, modal centrado, ancho máximo 480 y sin barra de arrastre.
+- "Reducir movimiento" del sistema: fundido de 200 ms y el fondo solo se oscurece.
+- Un modal sobre otro no vuelve a encoger al de abajo (misma `delegatedTransition`).
+- `tools/test/estilo_test.dart` falla si la app o un módulo llama a `showModalBottomSheet`, `showDialog`, `showGeneralDialog`, `showCupertinoSheet`, `showCupertinoModalPopup`, `showDatePicker`, `showTimePicker` o crea rutas de diálogo propias.
+- "Nueva solicitud" y "Corregir solicitud" son rutas normales de go_router con botón "volver". Se retiró `CobroPaginaHoja`.
+
+**Consecuencias.**
+- Cambiar la transición = cambiar `hojas.dart` y los tokens; los módulos no se tocan.
+- Con contenido desplazable, arrastrar sobre la lista la desplaza: el modal se cierra arrastrando desde el encabezado o la barra.
+
+## ADR-021 — Preparación de la foto del documento y medición de precisión
+
+**Contexto.** Las fotos de cédula llegan inclinadas, con fondo (mesa, hojas rayadas), giradas o con mucho margen. La lectura (OCR, MRZ, códigos) fallaba o salía con poca confianza, y no había forma de medir si un cambio la mejoraba.
+
+**Decisión — preparación.**
+- Orden fijo: preparar → previsualizar → analizar → comprimir → guardar. La foto preparada reemplaza a la original, que no se guarda en ningún lado.
+- Detección: sobre una copia de 800 px, contornos casi rectangulares (rectangularidad ≥ 0.85, proporción 1.35–1.85, que no toquen dos bordes de la foto) en 11 mapas: Canny en tres umbrales y Otsu de gris, saturación, L y b (normal e invertido). Gana el de mejor puntaje (rectangularidad, cercanía a la proporción ID-1 85,6/54 y área).
+- Sin contorno: si toda la foto ya tiene la proporción ID-1 (±0.035), es el escáner del sistema y se usa completa; si no, plan B por contenido: bordes sin trazos finos y largos (rayas del papel) ni lo que toca el marco, cerrados en bloques; el bloque mayor más los vecinos, con 6 % de margen y llevado a la proporción ID-1.
+- Esquinas: entre las aproximaciones de 4 lados del casco y su rectángulo mínimo gana la de mayor IoU con el casco. Una esquina redondeada o en sombra hacía que `approxPolyDP` dejara fuera un trozo de la tarjeta (en un reverso cortaba la MRZ), y el rectángulo mínimo deforma una tarjeta en perspectiva.
+- Recorte con `warpPerspective` (lado largo horizontal, ≤ 2000 px). Orientación 0°/180° por contenido: gana la que lee más texto con confianza (Tesseract `psm 11` en el servidor; ML Kit en el equipo, descartando palabras con ángulo > 90°). Sin texto legible (puntaje < 3): "No encontramos el documento" y no se puede usar.
+- Android/iOS: OpenCV por FFI (`dartcv4`, solo `imgproc` e `imgcodecs`). Windows: servicio `ocr` (`POST /preparar`, OpenCV de Python). Mismos umbrales en los dos; las pruebas de `tool/precision` comparan ambos con el set.
+- El análisis corre sobre la foto preparada a resolución completa; se retiró la "versión de lectura" de 2400 px.
+- Mientras se analiza, `CobroAnalisisDocumento` (core, `theme/analisis.dart`, `CustomPainter`) envuelve la miniatura: una línea de luz con brillo azul-violeta la recorre de arriba abajo en bucle (`duracionBarrido`) y el borde lleva un gradiente azul → violeta → azul que gira (`duracionGiro`). Al terminar, el borde pasa al color del resultado (verde, ámbar o rojo) en `duracionResultado` (300 ms). Colores, grosor y duraciones en `CobroTokens.efectos`. Con "reducir movimiento" no hay barrido ni giro y el color cambia sin transición.
+- El texto bajo las miniaturas es el paso real que corre, avisado por el lector (`LectorDocumento.leer(alPaso:)`): "Detectando documento…" (preparación), "Leyendo código de barras…", "Leyendo el texto…", "Buscando el rostro…" (ML Kit; en el servidor códigos y texto van juntos: "Leyendo código de barras y texto…"), "Extrayendo datos…" y "Verificando coincidencias…" (solo si ya hay otra imagen leída). Sin pasos falsos ni esperas inventadas; el lector de pantalla anuncia cada paso.
+
+**Decisión — medición.**
+- Set de prueba con documentos reales **fuera del repo** (carpeta en `.gitignore`, nunca se sube): `<id>.jpg` + `esperado.json`.
+- `tool/precision/medir_precision_test.dart` (servidor, por `docker exec`) y `app/integration_test/precision_mlkit_test.dart` (ML Kit en un emulador propio; las imágenes se copian a `/data/local/tmp` y se borran al terminar). El reporte trae por campo acierto, aceptado sin revisar y "falso seguro" (mal con confianza alta), y la forma de cada fallo (largo o palabras que coinciden). Nunca valores.
+
+**Consecuencias.**
+- Un cambio en la detección se hace en `infra/ocr/preparacion.py` y en `modules/solicitud/lib/src/preparacion/geometria.dart`, y se vuelve a medir.
+- `dartcv4` descarga en el build el OpenCV precompilado de su autor (GitHub releases) sin fijar hash; el paquete va con versión fija en `pubspec.lock`. El APK crece por las librerías nativas de OpenCV.
+- Preparar en el equipo agrega ~0,1–0,3 s más dos lecturas de ML Kit para la orientación.
+
+---
+
+## ADR-022 — Configuración por módulo con esquema declarativo
+
+**Contexto.** La config de cada módulo salía del yaml del cliente y `actualizar-cliente` la pisaba en cada corrida. Se pidió que el jefe la edite (`PUT /config/modulos/:id`), con un esquema que diga cómo mostrar y validar cada campo y quién puede cambiarlo. La API solo puede leer la base de control (ADR-014), donde vivía la config.
+
+**Decisión.**
+- **Esquema declarativo** en el core (`backend/core/src/modules/config_declarada.ts`, exportado en el SDK): `declararConfig(forma, meta, reglas)`. `forma` es un `z.object` con el tipo de cada campo. `meta` trae por campo `etiqueta`, `descripcion`, `control` (`lista` | `numero` | `moneda` | `seleccion` | `interruptor`), `defecto`, `editor` (`jefe` | `superadmin`) y, para selección, `opciones` fijas o `{campo}` (las da otra lista, p. ej. `metodo_por_defecto` sale de `metodos`). `reglas` son validaciones entre campos. No arranca si un campo no tiene metadatos o viceversa. Valida en modo estricto, completa los defectos y nunca repite valores en los errores.
+- El módulo exporta `config` en su `index.ts`; `crear-cliente` / `actualizar-cliente` y la API validan con él (se mantiene `validarConfig` para módulos sin esquema).
+- **La base manda.** El yaml es la semilla: `crear-cliente` la guarda en `tenant_modules.config`; `actualizar-cliente` la escribe solo al habilitar un módulo. `--forzar-config` reemplaza la semilla y borra lo editado (evento `config.forzada` en la auditoría del cliente).
+- **Lo editado vive en la base del cliente**, tabla `config_modulos` (`id` del módulo, `config`, `version`), que el rol del cliente sí puede escribir. Así la API sigue sin escribir en control (ADR-014). Config efectiva = la editada o, si no hay, la semilla; con los defectos del esquema.
+- **Rutas del core:**
+  - `GET /config/modulos` (cualquier usuario del cliente, no tiene secretos): por módulo, `version` y sus campos con metadatos, `valor`, opciones resueltas y `editable` para quien pregunta.
+  - `PUT /config/modulos/:id` (permiso `config.editar`, del core, para `jefe`): `{valores, version?}` con solo lo que cambia; `null` quita un campo opcional. 409 `config_desactualizada` si la versión no coincide, 403 `campo_solo_superadmin` si cambia un campo de la plataforma (el mismo valor no es cambio), 400 `campo_desconocido` / `config_invalida`. Se audita `config.editar` con los nombres de los campos cambiados, sin valores, además del trigger de la tabla.
+  - `/me` (`config_modulos`) y `ctx.configCliente` del módulo entregan la efectiva.
+- **App:** lee la config al iniciar sesión (`/me`) y después de cada sync (`MotorSync.alTerminar` → `ServicioAuth.actualizarConfig`, `GET /config/modulos`). Sin conexión queda la anterior. Ningún valor configurable va fijo en la app (se quitaron los `'CO'` por defecto de `ConfigSolicitud`).
+
+**Consecuencias.**
+- Los campos `superadmin` hoy solo se cambian con el yaml y `--forzar-config`: la API todavía no tiene sesiones de superadmin.
+- Un campo nuevo con `defecto` aplica a los clientes existentes sin migración. Uno obligatorio sin defecto exige `--forzar-config` con el yaml completo; mientras tanto se entrega la config tal cual.
+- Cambiar la config ya no requiere desplegar ni correr comandos; cambiar su forma sí (es código del módulo).
+- `backend/core/test/config_modulos.test.ts` cubre la declaración, los permisos, las versiones, la validación sin valores, la auditoría y `--forzar-config`.
+
+---
+
+## ADR-023 — Motor de OCR del servidor: Tesseract (comparado con PaddleOCR)
+
+**Contexto.** P7 (Ajustes 2) pidió comparar PaddleOCR con Tesseract en el servicio `ocr` con el mismo set de documentos reales (ADR-021) y quedarse con el mejor.
+
+**Prueba.** Contenedor aparte, fuera del repo, igual al servicio `ocr` salvo la función `ocr()`. Usó PaddleOCR 3.8 (PP-OCRv6, `lang=es`, CPU, sin oneDNN, que fallaba con Paddle 3.3) y la misma preparación, pasadas, extractor y validaciones. Se midió con `tool/precision/medir_precision_test.dart` (`COBRO_CONTENEDOR_OCR`). Set: 5 imágenes de 3 documentos (cédula CR ×2, DIMEX).
+
+| | Tesseract, 4 pasadas | PaddleOCR, 4 pasadas | PaddleOCR, 1 pasada |
+|---|---|---|---|
+| Acierto por documento (5 campos) | 100 % | 100 % | 67–100 % (nombres DIMEX vacío) |
+| Falso seguro | 0 % | 0 % | 0 % |
+| Campos por imagen sin revisar | 40–100 % | 100 % | 40–100 % |
+| Tiempo por imagen | ~2 s | ~90 s | ~15 s |
+| Memoria del servicio | ~85 MB | ~950 MB | ~950 MB |
+| Imagen Docker | ~0,7 GB | ~2,5 GB (+ modelos descargados al arrancar) | ídem |
+
+**Decisión.** Se queda Tesseract. Con el mismo acierto, PaddleOCR pide revisar menos campos, pero tarda unas 45 veces más en CPU (el usuario espera la lectura frente a la miniatura), usa unas 10 veces más memoria y baja modelos al arrancar. Con una sola pasada, para acercar el tiempo, acierta menos que Tesseract con cuatro.
+
+**Consecuencias.**
+- Se puede revisar si el servidor tiene GPU o si el set crece y Tesseract cae: el contenedor de prueba se rehace con el Dockerfile y `servidor_paddle.py` descritos aquí (reemplaza `servidor.ocr`).
+- Con 5 imágenes, la medición dice poco de la generalidad: los ajustes de P7 pueden estar adaptados a este set. Cada imagen real nueva que se agregue al set mejora la estimación.
+
+---
+
+## ADR-024 — Varios fiadores por solicitud y consentimiento sin casilla
+
+**Contexto.** El rediseño de "Nueva solicitud" (Fase 1) permite añadir varios fiadores (una fila por fiador y "Añadir otro fiador") y quita la casilla de consentimiento: el texto legal queda sobre el botón "Enviar a revisión". Hasta ahora `solicitudes.fiador_cliente_id` guardaba un solo fiador y la app exigía marcar la casilla.
+
+**Decisión.**
+- **Fiadores en su propia tabla.** `004_fiadores.sql` crea `solicitud_fiadores (id, solicitud_id, cliente_id, orden)` con `UNIQUE (solicitud_id, orden)` y `UNIQUE (solicitud_id, cliente_id)`. Copia los fiadores que ya había (orden 1) y borra `fiador_cliente_id`. La tabla se audita como las demás; `id` existe para que la auditoría tenga `entidad_id`.
+- **Contrato.** El envío trae `fiadores: string[]` (ids de cliente, en orden) en vez de `fiador_cliente_id`. `DetalleSolicitud.fiadores` reemplaza a `fiadorClienteId`. Un envío con `fiador_cliente_id` (outbox de una app anterior) se lee como `fiadores` de uno o de ninguno.
+- **Validación en el servidor**, para cada envío y reenvío: como máximo `max_fiadores` (config del módulo, por defecto 2; 0 = sin fiadores) → `demasiados_fiadores`; sin repetir → `fiador_repetido`; cada uno existe (`fiador_no_encontrado`) y es apto (`fiador_no_apto`, con el motivo del contrato de clientes). El solicitante nunca es su propio fiador: la solicitud solo se crea para una cédula que no es cliente (ADR-018), y un fiador siempre lo es. La app aplica las mismas reglas antes de enviar: excluye al solicitante y a los ya añadidos de la búsqueda, muestra los no aptos sin dejarlos elegir y quita "Añadir fiador" al llegar al máximo.
+- **Consentimiento sin casilla.** El texto y su versión están en la config del módulo: `consentimiento_texto` y `consentimiento_version` (los dos `superadmin`). La app muestra el texto sobre el botón. Al enviar manda `consentimiento {aceptado: true, at, version}` con la versión del texto que mostró. El servidor guarda `consentimiento_at` y `consentimiento_version` como antes. No compara la versión con la config actual, porque una solicitud hecha sin conexión pudo mostrar la versión anterior: lo que se guarda es la versión que vio el solicitante.
+- **Frases rápidas de la nota** en la config (`notas_rapidas`, editor `jefe`).
+- Se agrega el control `texto` a la config declarada (ADR-022) para los dos campos de consentimiento.
+
+**Consecuencias.**
+- `004_fiadores.sql` es de un solo sentido: borra la columna después de copiar sus datos.
+- Cambiar el texto del consentimiento exige cambiar su versión. Hoy solo se hace con el yaml y `--forzar-config` (no hay sesiones de superadmin, ADR-022).
+- `backend/core/test/solicitud.test.ts` cubre el orden, las repeticiones, el máximo, los no aptos e inexistentes, el envío de una app anterior y la versión del consentimiento guardada.
+
+## ADR-025 — Sistema visual iOS con modo claro y oscuro
+
+**Contexto.** El diseño de la pantalla "Nueva solicitud" (cédula por ambos lados) trae una tabla de colores para claro y oscuro y medidas de estilo iOS: grupos redondeados, filas con ícono y chevron, encabezado grande y barra de estado del color del fondo. La app solo tenía tema claro (ADR-017), y el inicio de la solicitud era un modal.
+
+**Decisión.**
+- **Dos juegos de colores en core.** `coloresClaros` y `coloresOscuros` con los valores del diseño. `superficie` pasa a llamarse `contenedor` y `linea` pasa a `separador`, como en el diseño. La app usa `ThemeMode.system`.
+- **Colores derivados.** El diseño no da todos los colores del modo oscuro: terciario, deshabilitado, avatar, aviso de fondo, línea de campo, círculo de botón, buscador, asa y menú emergente. Se derivan de la escala de grises de iOS y quedan marcados `TODO(diseño)` en `cobro_theme.dart`.
+- **Barra de estado** transparente, de borde a borde, con íconos de contraste. Se configura una vez en core con `CobroBarraSistema` y `activarBordeABorde()`, y cambia con el tema.
+- **Componentes nuevos en core.** `CobroPantalla` reemplaza a `CobroScaffoldModal`. Se suman `CobroEncabezado` (con la regla de ancho del subtítulo), `CobroFilaAccion` y `CobroTextoAyuda` (antes `CobroTextoLegal`). `CobroGrupo` pasa a radio 26 con margen de 8. Las medidas viven en los tokens (`espacios`, `radios`, `medidas`, `tipografia`).
+- **El inicio de la solicitud es una pantalla.** `/solicitudes/nueva` muestra "Nueva solicitud" (Tomar foto / Seleccionar fotos) y pasa al Paso 1 con `pushReplacement`. Los modales quedan para selecciones puntuales (ADR-020).
+- **Se mantienen los colores del diseño aunque bajen del contraste AA** en algunos usos. Excepciones, todas impuestas por la tabla del diseño:
+  - Claro: textoSecundario sobre el fondo, 2.89:1 (3.25 sobre el contenedor).
+  - Claro: primario como texto sobre el fondo, 4.14:1.
+  - Claro: aviso sobre el fondo, 4.40:1.
+  - Oscuro: error como texto, 3.89:1 sobre el fondo y 3.13:1 sobre el contenedor.
+  - Oscuro: éxito como texto, 3.92:1 sobre el fondo y 3.15:1 sobre el contenedor.
+  - Oscuro: primario sobre el contenedor, 4.38:1.
+  - Oscuro: blanco sobre el primario, 3.85:1.
+  
+  `packages/core/test/componentes_test.dart` fija estos mínimos para que no empeoren.
+
+**Consecuencias.**
+- Toda pantalla nueva debe verse en claro y en oscuro. Las capturas de referencia están en `docs/capturas/sistema_visual/`.
+- Lo que no tiene diseño (campos de login con etiqueta, chips y tarjeta de los mocks, hojas de fecha y país, errores del Paso 1, entre otros) queda con `TODO(diseño)` hasta tener uno.
+- La regla de estilo (`tools/test/estilo_test.dart`) sigue prohibiendo literales en la app y los módulos.
+
+---
+
+## ADR-026 — Escaneo automático con cámara propia; pantallas finales de la solicitud
+
+**Contexto.** El diseño final de las pantallas 6, 7, 8, 11 y 13 quita los pasos de confirmación: la cámara toma la foto sola cuando la cédula se ve nítida, pide el reverso, lee y vuelve a capturar lo que quedó en duda, y cierra sola. El escáner de documentos de ML Kit (ADR-021) no permite guiar en vivo, recapturar con zoom ni mostrar la cámara dentro del modal. Además, la pantalla 7 ya no muestra indicadores de confianza, y el modal de nota y sus frases rápidas desaparecen.
+
+**Decisión — escaneo (13).**
+- **Cámara propia.** Plugin `camera` (CameraX en Android), cámara trasera, sin audio. Cada fotograma (YUV, reducido a 320 px) se mide en un isolate con OpenCV (`dartcv4`): tarjeta con proporción ID-1 que no toca los bordes, área, nitidez (varianza del laplaciano), brillo, reflejos (píxeles > 245) e inclinación. Se retira `google_mlkit_document_scanner`; ML Kit sigue para el texto, los códigos y el rostro.
+- **Guía en vivo** (`AnalizadorEscaneo`): "Acerca la cédula", "Más luz, evita reflejos", "Mantén quieto…". Captura sola cuando la tarjeta está completa, nítida, derecha, sin reflejos y quieta durante 3 fotogramas. Los umbrales (`UmbralesEscaneo`) son valores iniciales: se ajustan midiendo con documentos reales.
+- **Flujo con cámara** (`ControladorEscaneo`):
+  1. La captura muestra un destello; la foto preparada llena el área en 650 ms (`duracionEnderezar`).
+  2. "Frente listo · Ahora voltea la cédula". El frente se lee mientras tanto; un DIMEX no pide reverso.
+  3. "Leyendo datos · Comparando frente y reverso…" con el barrido de luz (`CobroAnalisisDocumento`).
+  4. Para cada dato por debajo de `umbralConfianza`, "Acerca la cámara" y en ámbar "Falta leer …", zoom ×1,5 y recaptura sola. Se queda la imagen que mejor leyó ese dato. Máximo 2 recapturas por dato.
+  5. El modal se cierra solo y aparece la pantalla 7.
+- **Galería:** hasta 2 imágenes, clasificadas solas como frente y reverso por su contenido. "Leyendo imágenes · Recortando y leyendo datos…". Si una no sirve (borrosa, sin tarjeta, mismo lado dos veces u otro documento), el título dice qué subir ("Sube otro reverso"), el subtítulo en ámbar dice por qué y se activa "Elegir otra imagen". Ese es el único momento con el botón activo; el resto del tiempo el botón está deshabilitado con spinner.
+- **Datos en duda llegan vacíos.** Lo que sigue por debajo del umbral tras las recapturas no se llena: el usuario lo escribe en la pantalla 7. No hay puntos ámbar ni estado "revisar".
+- **Privacidad sin cambios** (P5): la captura vive en memoria; se guarda solo la imagen preparada y comprimida. Los archivos temporales de `takePicture` se borran al leerlos.
+- **Permisos Android.** `CAMERA`; `camera.any` no es obligatorio. `RECORD_AUDIO` y `WRITE_EXTERNAL_STORAGE`, que trae el plugin, se quitan con `tools:node="remove"`.
+- **Windows** sigue solo con galería (sin cámara en vivo).
+
+**Decisión — pantallas.**
+- **7 (identidad):** foto del cliente en un círculo de 144 (rostro recortado del documento; no se pide otra foto) y botón píldora "Agregar foto" / "Editar". El botón abre una hoja: ver documentos, repetir escaneo, cambiar foto (rostro de otra imagen del documento). Grupo Nombres, Apellidos, Número, Nacimiento con "Obligatorio" en color chevron si están vacíos. Teléfonos estilo Contactos (ADR-027). Sin fila de imágenes ni indicadores.
+- **6 (crédito):** píldora con foto y nombre junto al botón atrás; monto 48/700 alineado a la izquierda; menú de método; grupo de fiadores; notas en línea, estilo Contactos, que crecen un renglón a la vez (máximo 500); texto legal sin casilla (ADR-024).
+- **11 (añadir fiador):** secciones por inicial, índice A–Z con Ñ (toque o arrastre, vibración leve), búsqueda local abajo, "+" para crear un fiador nuevo (sin diseño aún).
+- **Modal de nota y `notas_rapidas` retirados.** `declararConfig` acepta claves retiradas: se ignoran al validar, así una config vieja que todavía trae `notas_rapidas` no falla.
+- **Botón principal** `#0072CD` con texto `#61D8FE` en los dos modos (deshabilitado: contenedor y chevron). Contraste ≈ 3:1: excepción impuesta por el diseño, como las de ADR-025.
+- **Componentes nuevos en core** (`theme/contactos.dart`): `CobroBarraPersona`, `CobroPildoraPersona`, `CobroBotonPildora`, `CobroFilaTelefono`, `CobroFilaAnadir`, `CobroGrupoNotas`, `CobroLetraSeccion`, `CobroIndiceAlfabetico` y `CobroPieBoton`. Colores nuevos: `botonPrincipal`, `sobreBotonPrincipal`, `eliminar` `#FF3B30`, `anadir` `#34C759`; `placeholderObligatorio` es el chevron.
+
+**Consecuencias.**
+- Reemplaza en ADR-021 el paso "previsualizar" (y su "Usar" / "Tomar de nuevo") y el escáner de ML Kit. La preparación, el análisis, la compresión y la medición de precisión siguen igual.
+- Las guías de enderezar y alejar, la cámara que no abre, la recaptura de un dato del otro lado y el lado que falta en la galería no tienen diseño: quedan con `TODO(diseño)`. La zona exacta de un dato no se conoce (el OCR no da posiciones): el zoom va al centro.
+- El APK incluye CameraX. La detección corre en cada fotograma limitado (un isolate a la vez), sin guardar fotogramas.
+
+---
+
+## ADR-027 — Varios teléfonos por solicitud
+
+**Contexto.** La pantalla 7 permite varios teléfonos con tipo (móvil, casa, trabajo, referencia, otro), estilo Contactos. ADR-018 guardaba uno solo en `solicitudes.telefono_cifrado`.
+
+**Decisión.**
+- **Tabla `solicitud_telefonos`** (`005_telefonos.sql`): `solicitud_id` (FK con `ON DELETE CASCADE`), `tipo` (CHECK con los cinco tipos), `numero_cifrado` (`bytea`), `orden` (≥ 1, único por solicitud). El orden 1 es el principal.
+- **Migración:** copia cada `telefono_cifrado` como `movil` de orden 1 y borra la columna. Usa el mismo contexto de cifrado (`solicitudes.telefono`), así los bytes se copian sin descifrar.
+- **Validación en el servidor:** de 1 a 10 teléfonos, cada uno en E.164 y válido para su país (`libphonenumber-js`), sin repetir (`telefono_repetido`). Se reemplazan todos en cada envío y reenvío.
+- **Compatibilidad del outbox:** un envío viejo con `telefono` se lee como `[{tipo: 'movil', numero}]`.
+- **Contrato:** `DetalleSolicitud.telefonos` trae la lista; `telefono` se mantiene como el principal.
+- **App:** cada teléfono con su país (selector de país por fila); el borrador local guarda la lista en JSON (`sol_solicitudes.telefonos`) y lee la columna vieja `telefono` si la lista no existe.
+
+**Consecuencias.**
+- Reemplaza en ADR-018 la columna `telefono_cifrado` y el "teléfono obligatorio" único: ahora es al menos uno.
+- Los selectores de tipo y de país no tienen diseño: son hojas de opciones de core con `TODO(diseño)`.

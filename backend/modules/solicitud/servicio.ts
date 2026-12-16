@@ -22,11 +22,19 @@ import {
   type TipoIdentificacion,
 } from './config.js';
 import type { DocumentoEnvio, Envio } from './datos.js';
+import { verificarLados, type VerificadorDocumentos } from './verificacion.js';
 
 /** Falla de una regla de negocio al enviar. El mensaje nunca incluye datos personales. */
 export class ErrorValidacion extends ErrorContrato {
   constructor(codigo: string, mensaje: string) {
     super(codigo, mensaje, 422);
+  }
+}
+
+/** Frente y reverso de documentos distintos (la ruta lo audita fuera de la transacción deshecha). */
+export class ErrorDocumentoNoCoincide extends ErrorValidacion {
+  constructor(readonly solicitudId: string) {
+    super('documento_no_coincide', 'Las imágenes no son del mismo documento');
   }
 }
 
@@ -61,12 +69,10 @@ interface FilaSolicitud {
   nombres: string;
   apellidos: string;
   fecha_nacimiento_cifrada: Buffer;
-  telefono_cifrado: Buffer | null;
   tipo_identificacion: TipoIdentificacion;
   monto_solicitado: string;
   monto_aprobado: string | null;
   metodo: string;
-  fiador_cliente_id: string | null;
   nota: string | null;
   motivo: string | null;
   creado_por: string;
@@ -76,7 +82,7 @@ interface FilaSolicitud {
 }
 
 const COLUMNAS = `id, estado, cliente_id, cedula_cifrada, nombres, apellidos, fecha_nacimiento_cifrada,
-  telefono_cifrado, tipo_identificacion, monto_solicitado, monto_aprobado, metodo, fiador_cliente_id, nota, motivo, creado_por, version, creado, actualizado`;
+  tipo_identificacion, monto_solicitado, monto_aprobado, metodo, nota, motivo, creado_por, version, creado, actualizado`;
 
 function resumen(f: FilaSolicitud): ResumenSolicitud {
   return {
@@ -107,12 +113,21 @@ export interface ServicioSolicitudes {
   config(db: Tx): Promise<ConfigSolicitud>;
   enviar(db: Tx, actor: Actor, d: Envio, origen: Origen): Promise<ResultadoEnvio>;
   reenviar(db: Tx, actor: Actor, id: string, d: Envio, origen: Origen): Promise<ResultadoEnvio>;
+  /**
+   * ¿Hay otra solicitud activa con esta cédula? (paso 1 de "Nueva solicitud"). [excluir]: la
+   * propia, al corregirla. Solo dice sí o no: nunca de quién es ni en qué estado.
+   */
+  cedulaActiva(db: Tx, cedula: string, excluir: string | null): Promise<boolean>;
   /** Inserta una solicitud "enviada" sin validar documentos ni reglas. Solo para pruebas. */
   insertarSinValidar(db: Tx, actor: Actor, d: Envio): Promise<string>;
   contrato: SolicitudesContract;
 }
 
-export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBackendContract): ServicioSolicitudes {
+export function crearServicio(
+  ctx: ModuleContext,
+  clientes: () => ClientesBackendContract,
+  verificar: VerificadorDocumentos,
+): ServicioSolicitudes {
   async function config(db: Tx): Promise<ConfigSolicitud> {
     return validarConfig((await ctx.configCliente(db)).config);
   }
@@ -218,9 +233,20 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
     if (await c.buscarPorCedula(db, d.cedula)) {
       return new ErrorValidacion('cedula_ya_cliente', 'Esta cédula ya está registrada como cliente');
     }
-    if (d.fiador_cliente_id !== null) {
+    // Fiadores (ADR-024). El solicitante no puede ser su propio fiador: no es cliente (regla de arriba)
+    // y un fiador siempre lo es.
+    if (d.fiadores.length > cfg.max_fiadores) {
+      return new ErrorValidacion('demasiados_fiadores', `Se admiten como máximo ${cfg.max_fiadores} fiadores`);
+    }
+    if (new Set(d.telefonos.map((t) => t.numero)).size !== d.telefonos.length) {
+      return new ErrorValidacion('telefono_repetido', 'Un teléfono está repetido');
+    }
+    if (new Set(d.fiadores).size !== d.fiadores.length) {
+      return new ErrorValidacion('fiador_repetido', 'Un fiador está repetido');
+    }
+    for (const id of d.fiadores) {
       try {
-        const e = await c.evaluarFiador(db, d.fiador_cliente_id);
+        const e = await c.evaluarFiador(db, id);
         if (!e.apto) return new ErrorValidacion('fiador_no_apto', e.motivo ?? 'El fiador no es apto');
       } catch (err) {
         if (err instanceof ClienteNoEncontrado) return new ErrorValidacion('fiador_no_encontrado', 'El fiador no existe');
@@ -228,6 +254,29 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
       }
     }
     return null;
+  }
+
+  /**
+   * Frente y reverso del mismo documento, verificado en el servidor. La auditoría no guarda valores.
+   * En línea el error deshace la transacción: la ruta registra el intento aparte (ErrorDocumentoNoCoincide).
+   */
+  async function lados(
+    db: Tx,
+    cfg: ConfigSolicitud,
+    solicitudId: string,
+    docs: DocumentoEnvio[],
+    origen: Origen,
+  ): Promise<ErrorValidacion | null> {
+    const r = await verificarLados(db, ctx, verificar, cfg, docs);
+    if (r === 'no_verificado') {
+      await ctx.auditarLectura(db, { entidad: 'solicitudes', entidadId: solicitudId, accion: 'documento_no_verificado' });
+      return null;
+    }
+    if (r !== 'no_coincide') return null;
+    if (origen === 'offline') {
+      await ctx.auditarLectura(db, { entidad: 'solicitudes', entidadId: solicitudId, accion: 'documento_no_coincide' });
+    }
+    return new ErrorDocumentoNoCoincide(solicitudId);
   }
 
   async function duplicada(db: Tx, hmac: Buffer, excluir: string): Promise<ErrorValidacion | null> {
@@ -277,9 +326,9 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
     const r = await conUnico(() =>
       db.query<FilaSolicitud>(
         `INSERT INTO solicitudes (id, estado, cliente_id, cedula_cifrada, cedula_hmac, nombres, apellidos,
-           fecha_nacimiento_cifrada, telefono_cifrado, tipo_identificacion, monto_solicitado, metodo, fiador_cliente_id,
+           fecha_nacimiento_cifrada, tipo_identificacion, monto_solicitado, metodo,
            nota, motivo, consentimiento_at, consentimiento_version, creado_por, dispositivo_id)
-         VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+         VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
          RETURNING ${COLUMNAS}`,
         [
           d.id,
@@ -289,11 +338,9 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
           d.nombres,
           d.apellidos,
           campos.cifrar('solicitudes.fecha_nacimiento', d.fecha_nacimiento),
-          campos.cifrar('solicitudes.telefono', d.telefono),
           d.tipo_identificacion,
           d.monto_solicitado,
           d.metodo,
-          d.fiador_cliente_id,
           d.nota,
           motivo,
           d.consentimiento.at,
@@ -303,7 +350,34 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
         ],
       ),
     );
+    await guardarFiadores(db, d.id, d.fiadores);
+    await guardarTelefonos(db, campos, d.id, d.telefonos);
     return r.rows[0]!;
+  }
+
+  /** Teléfonos en orden (ADR-027), cifrados con el contexto de la columna que reemplazan. */
+  async function guardarTelefonos(
+    db: Tx,
+    campos: Awaited<ReturnType<ModuleContext['campos']>>,
+    solicitudId: string,
+    telefonos: Envio['telefonos'],
+  ): Promise<void> {
+    await db.query('DELETE FROM solicitud_telefonos WHERE solicitud_id = $1', [solicitudId]);
+    await db.query(
+      `INSERT INTO solicitud_telefonos (solicitud_id, tipo, numero_cifrado, orden)
+       SELECT $1, t.tipo, t.numero, t.orden FROM unnest($2::text[], $3::bytea[]) WITH ORDINALITY AS t(tipo, numero, orden)`,
+      [solicitudId, telefonos.map((t) => t.tipo), telefonos.map((t) => campos.cifrar('solicitudes.telefono', t.numero))],
+    );
+  }
+
+  async function guardarFiadores(db: Tx, solicitudId: string, fiadores: string[]): Promise<void> {
+    await db.query('DELETE FROM solicitud_fiadores WHERE solicitud_id = $1', [solicitudId]);
+    if (!fiadores.length) return;
+    await db.query(
+      `INSERT INTO solicitud_fiadores (solicitud_id, cliente_id, orden)
+       SELECT $1, f.id, f.orden FROM unnest($2::text[]) WITH ORDINALITY AS f(id, orden)`,
+      [solicitudId, fiadores],
+    );
   }
 
   const resultado = (f: FilaSolicitud): ResultadoEnvio => ({ id: f.id, estado: f.estado, version: f.version, motivo: f.motivo });
@@ -345,15 +419,25 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
         monto: string | null;
         at: Date;
       }>('SELECT de_estado, a_estado, actor, motivo, monto, at FROM solicitud_eventos WHERE solicitud_id = $1 ORDER BY id', [id]);
+      const fiadores = await tx.query<{ cliente_id: string }>(
+        'SELECT cliente_id FROM solicitud_fiadores WHERE solicitud_id = $1 ORDER BY orden',
+        [id],
+      );
+      const tels = await tx.query<{ tipo: string; numero_cifrado: Buffer }>(
+        'SELECT tipo, numero_cifrado FROM solicitud_telefonos WHERE solicitud_id = $1 ORDER BY orden',
+        [id],
+      );
+      const telefonos = tels.rows.map((t) => ({ tipo: t.tipo, numero: campos.descifrar('solicitudes.telefono', t.numero_cifrado) }));
       const detalle: DetalleSolicitud = {
         ...resumen(f),
         clienteId: f.cliente_id,
         cedula: campos.descifrar('solicitudes.cedula', f.cedula_cifrada),
         fechaNacimiento: campos.descifrar('solicitudes.fecha_nacimiento', f.fecha_nacimiento_cifrada),
-        telefono: f.telefono_cifrado === null ? null : campos.descifrar('solicitudes.telefono', f.telefono_cifrado),
+        telefono: telefonos[0]?.numero ?? null,
+        telefonos,
         tipoIdentificacion: f.tipo_identificacion,
         metodo: f.metodo,
-        fiadorClienteId: f.fiador_cliente_id,
+        fiadores: fiadores.rows.map((x) => x.cliente_id),
         nota: f.nota,
         motivo: f.motivo,
         version: f.version,
@@ -412,6 +496,12 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
     config,
     contrato,
 
+    async cedulaActiva(db, cedula, excluir) {
+      const campos = await ctx.campos(db);
+      // Mismo criterio que el envío (solicitud_duplicada); sin id propio, ninguno se excluye.
+      return (await duplicada(db, campos.indice('cedula', cedula), excluir ?? '00000000-0000-0000-0000-000000000000')) !== null;
+    },
+
     async enviar(db, actor, d, origen) {
       const previa = await db.query<FilaSolicitud>(`SELECT ${COLUMNAS} FROM solicitudes WHERE id = $1`, [d.id]);
       if (previa.rows[0]) {
@@ -423,7 +513,9 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
       const { validos, error: errorDocs } = await revisarDocumentos(db, actor, d.id, d.documentos);
       const campos = await ctx.campos(db);
       const error =
-        (await validar(db, cfg, d, validos, errorDocs)) ?? (await duplicada(db, campos.indice('cedula', d.cedula), d.id));
+        (await validar(db, cfg, d, validos, errorDocs)) ??
+        (await duplicada(db, campos.indice('cedula', d.cedula), d.id)) ??
+        (await lados(db, cfg, d.id, validos, origen));
       if (error && origen === 'online') throw error;
       const estado: Estado = error ? 'devuelta' : 'enviada';
       const f = await insertar(db, actor, d, estado, error?.message ?? null);
@@ -443,7 +535,9 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
       const { validos, error: errorDocs } = await revisarDocumentos(db, actor, id, d.documentos);
       const campos = await ctx.campos(db);
       const error =
-        (await validar(db, cfg, d, validos, errorDocs)) ?? (await duplicada(db, campos.indice('cedula', d.cedula), id));
+        (await validar(db, cfg, d, validos, errorDocs)) ??
+        (await duplicada(db, campos.indice('cedula', d.cedula), id)) ??
+        (await lados(db, cfg, id, validos, origen));
       if (error) {
         if (origen === 'online') throw error;
         const r = await db.query<FilaSolicitud>(
@@ -456,9 +550,9 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
       const r = await conUnico(() =>
         db.query<FilaSolicitud>(
           `UPDATE solicitudes SET estado = 'enviada', cliente_id = NULL, cedula_cifrada = $2, cedula_hmac = $3,
-             nombres = $4, apellidos = $5, fecha_nacimiento_cifrada = $6, telefono_cifrado = $7, monto_solicitado = $8,
-             metodo = $9, fiador_cliente_id = $10, nota = $11, motivo = NULL, consentimiento_at = $12,
-             consentimiento_version = $13, dispositivo_id = $14, tipo_identificacion = $15, version = version + 1,
+             nombres = $4, apellidos = $5, fecha_nacimiento_cifrada = $6, monto_solicitado = $7,
+             metodo = $8, nota = $9, motivo = NULL, consentimiento_at = $10,
+             consentimiento_version = $11, dispositivo_id = $12, tipo_identificacion = $13, version = version + 1,
              actualizado = now()
            WHERE id = $1 RETURNING ${COLUMNAS}`,
           [
@@ -468,10 +562,8 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
             d.nombres,
             d.apellidos,
             campos.cifrar('solicitudes.fecha_nacimiento', d.fecha_nacimiento),
-            campos.cifrar('solicitudes.telefono', d.telefono),
             d.monto_solicitado,
             d.metodo,
-            d.fiador_cliente_id,
             d.nota,
             d.consentimiento.at,
             d.consentimiento.version,
@@ -480,6 +572,8 @@ export function crearServicio(ctx: ModuleContext, clientes: () => ClientesBacken
           ],
         ),
       );
+      await guardarFiadores(db, id, d.fiadores);
+      await guardarTelefonos(db, campos, id, d.telefonos);
       await db.query('DELETE FROM solicitud_documentos WHERE solicitud_id = $1', [id]);
       await insertarDocumentos(db, id, validos);
       await evento(db, id, f.estado, 'enviada', { monto: d.monto_solicitado });

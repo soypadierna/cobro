@@ -152,8 +152,18 @@ export interface DatosTenant {
   modulos: ModuloTenant[];
 }
 
-/** Escribe nombre, moneda y módulos (con su config) en la base de control. */
-async function escribirControl(c: pg.ClientBase, cfg: ConfigMigrador, t: DatosTenant, nuevo: boolean): Promise<void> {
+/**
+ * Escribe nombre, moneda y módulos en la base de control. La config del yaml es la semilla: se
+ * escribe al crear el cliente o al habilitar un módulo; después la edita el cliente (ADR-022) y
+ * solo se pisa con [forzarConfig].
+ */
+async function escribirControl(
+  c: pg.ClientBase,
+  cfg: ConfigMigrador,
+  t: DatosTenant,
+  nuevo: boolean,
+  forzarConfig = false,
+): Promise<void> {
   if (nuevo) {
     await c.query(
       'INSERT INTO tenants (slug, nombre, pais, moneda_codigo, moneda_decimales) VALUES ($1, $2, $3, $4, $5)',
@@ -170,9 +180,10 @@ async function escribirControl(c: pg.ClientBase, cfg: ConfigMigrador, t: DatosTe
       `INSERT INTO tenant_modules (tenant_slug, modulo_id, version, offline, config, habilitado)
        VALUES ($1, $2, $3, $4, $5, true)
        ON CONFLICT (tenant_slug, modulo_id) DO UPDATE
-         SET version = EXCLUDED.version, offline = EXCLUDED.offline, config = EXCLUDED.config,
+         SET version = EXCLUDED.version, offline = EXCLUDED.offline,
+             config = CASE WHEN $6 THEN EXCLUDED.config ELSE tenant_modules.config END,
              habilitado = true, actualizado = now(), ultima_interaccion = now()`,
-      [t.slug, m.id, m.version, m.offline, JSON.stringify(config)],
+      [t.slug, m.id, m.version, m.offline, JSON.stringify(config), forzarConfig],
     );
   }
   // Los módulos que ya no están en el yaml se deshabilitan (sus datos se conservan).
@@ -219,10 +230,17 @@ export async function crearTenant(
 }
 
 /**
- * Aplica a un cliente existente lo que diga su yaml: nombre, moneda, módulos y su config.
- * Migra los módulos nuevos. Los que ya no están quedan deshabilitados (no se borra nada).
+ * Aplica a un cliente existente lo que diga su yaml: nombre, moneda y módulos. Migra los módulos
+ * nuevos (con la config del yaml como semilla). Los que ya no están quedan deshabilitados (no se
+ * borra nada). La config de los módulos que ya tenía no se toca, salvo con [forzarConfig]: entonces
+ * el yaml reemplaza la semilla y se borra lo editado desde la API (queda en la auditoría).
  */
-export async function actualizarTenant(cfg: ConfigMigrador, t: DatosTenant): Promise<string[]> {
+export async function actualizarTenant(
+  cfg: ConfigMigrador,
+  t: DatosTenant,
+  opciones: { forzarConfig?: boolean } = {},
+): Promise<string[]> {
+  const forzar = opciones.forzarConfig ?? false;
   const pool = poolMigrador(cfg);
   try {
     const c = await pool.connect();
@@ -231,7 +249,7 @@ export async function actualizarTenant(cfg: ConfigMigrador, t: DatosTenant): Pro
       if (!existe.rowCount) throw new Error(`El cliente "${t.slug}" no existe; usa crear-cliente`);
       await c.query('BEGIN');
       try {
-        await escribirControl(c, cfg, t, false);
+        await escribirControl(c, cfg, t, false, forzar);
         await c.query('COMMIT');
       } catch (e) {
         await c.query('ROLLBACK');
@@ -243,7 +261,35 @@ export async function actualizarTenant(cfg: ConfigMigrador, t: DatosTenant): Pro
   } finally {
     await pool.end();
   }
-  return migrarTenant(cfg, t.slug, t.modulos.map((m) => m.modulo));
+  const aplicadas = await migrarTenant(cfg, t.slug, t.modulos.map((m) => m.modulo));
+  if (forzar) await borrarConfigEditada(cfg, t.slug, t.modulos.map((m) => m.modulo.id));
+  return aplicadas;
+}
+
+/** Borra la config editada desde la API de esos módulos (vuelve a valer la del yaml). */
+async function borrarConfigEditada(cfg: ConfigMigrador, slug: string, modulos: string[]): Promise<void> {
+  const pool = poolMigrador(cfg, nombreBdTenant(slug), 1);
+  try {
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN');
+      const r = await c.query<{ id: string }>('DELETE FROM config_modulos WHERE id = ANY($1::text[]) RETURNING id', [modulos]);
+      for (const { id } of r.rows) {
+        await c.query(
+          `INSERT INTO auditoria (accion, entidad, entidad_id) VALUES ('config.forzada', 'config_modulos', $1)`,
+          [id],
+        );
+      }
+      await c.query('COMMIT');
+    } catch (e) {
+      await c.query('ROLLBACK');
+      throw e;
+    } finally {
+      c.release();
+    }
+  } finally {
+    await pool.end();
+  }
 }
 
 /**

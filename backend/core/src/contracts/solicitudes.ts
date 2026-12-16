@@ -57,12 +57,15 @@ export interface DetalleSolicitud extends ResumenSolicitud {
   clienteId: string | null;
   cedula: string;
   fechaNacimiento: string;
-  /** E.164. null solo en solicitudes anteriores al campo (ADR-018). */
+  /** El principal (el primero de `telefonos`), E.164. null solo en solicitudes anteriores al campo (ADR-018). */
   telefono: string | null;
+  /** Todos, en orden, con su tipo: movil | casa | trabajo | referencia | otro (ADR-027). */
+  telefonos: { tipo: string; numero: string }[];
   /** 'cedula' | 'dimex' (ADR-019). */
   tipoIdentificacion: string;
   metodo: string;
-  fiadorClienteId: string | null;
+  /** Ids de los clientes fiadores, en orden (ADR-024). */
+  fiadores: string[];
   nota: string | null;
   /** Motivo de la última devolución o rechazo, si aplica. */
   motivo: string | null;

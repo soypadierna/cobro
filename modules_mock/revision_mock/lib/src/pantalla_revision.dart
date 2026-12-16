@@ -84,8 +84,7 @@ class _PantallaRevisionState extends ConsumerState<PantallaRevision> {
     final t = context.tokens;
     final puedeDecidir = ref.watch(sesionProvider)?.tiene('revision.decidir') ?? false;
     final gap = SizedBox(height: t.espacios.sm);
-    return CobroScaffoldModal(
-      volver: true,
+    return CobroPantalla(
       titulo: TextosRevision.titulo,
       hijos: [
         CobroCampo(etiqueta: TextosRevision.solicitud, controller: _solicitud),
@@ -104,6 +103,7 @@ class _PantallaRevisionState extends ConsumerState<PantallaRevision> {
           gap,
           CobroCampo(etiqueta: TextosRevision.motivo, controller: _motivo),
           gap,
+          // TODO(diseño): las acciones de decisión (chips) del mock no tienen diseño propio.
           Wrap(
             spacing: t.espacios.s,
             runSpacing: t.espacios.s,
@@ -130,11 +130,14 @@ class _PantallaRevisionState extends ConsumerState<PantallaRevision> {
         if (_aviso != null) ...[gap, CobroMensaje(texto: _aviso!)],
         const CobroSeccion(TextosRevision.decisiones),
         if (_decisiones.isEmpty)
-          Text(TextosRevision.sinDecisiones, style: t.tipografia.secundario.copyWith(color: t.colores.textoSecundario))
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: t.espacios.textoSuelto),
+            child: Text(TextosRevision.sinDecisiones, style: t.tipografia.secundario.copyWith(color: t.colores.textoSecundario)),
+          )
         else
           for (final d in _decisiones)
             Padding(
-              padding: EdgeInsets.only(bottom: t.espacios.s),
+              padding: EdgeInsets.only(bottom: t.espacios.s, left: t.espacios.textoSuelto, right: t.espacios.textoSuelto),
               child: Text(_texto(d), style: t.tipografia.cuerpo.copyWith(color: t.colores.texto)),
             ),
       ],

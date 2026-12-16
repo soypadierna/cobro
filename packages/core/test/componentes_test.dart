@@ -13,25 +13,31 @@ double contraste(Color a, Color b) {
 }
 
 void main() {
-  final c = tokensBase.colores;
-
-  test('los colores de texto y estado cumplen contraste AA sobre fondo y superficie', () {
-    for (final color in [c.texto, c.textoSecundario, c.error, c.exito, c.advertencia]) {
-      expect(contraste(color, c.fondo), greaterThanOrEqualTo(4.5), reason: '$color sobre fondo');
-      expect(contraste(color, c.superficie), greaterThanOrEqualTo(4.5), reason: '$color sobre superficie');
+  test('contraste en claro y oscuro: texto AA; las excepciones son las del diseño (ADR-025)', () {
+    for (final (modo, k) in [('claro', coloresClaros), ('oscuro', coloresOscuros)]) {
+      for (final fondo in [k.fondo, k.contenedor]) {
+        expect(contraste(k.texto, fondo), greaterThanOrEqualTo(4.5), reason: '$modo: texto');
+        // Puntos de estado e íconos (no texto): ≥ 3:1.
+        for (final p in [k.error, k.exito, k.advertenciaIndicador]) {
+          expect(contraste(p, fondo), greaterThanOrEqualTo(3), reason: '$modo: $p');
+        }
+      }
+      expect(contraste(k.texto, k.avisoFondo), greaterThanOrEqualTo(4.5), reason: '$modo: dato dudoso');
     }
-    // Primario: texto sobre fondo (AA) y blanco sobre primario (AA). Sobre superficie solo se usa
-    // como elemento de interfaz (≥ 3:1), nunca como texto.
-    expect(contraste(c.primario, c.fondo), greaterThanOrEqualTo(4.5));
-    expect(contraste(c.sobrePrimario, c.primario), greaterThanOrEqualTo(4.5));
-    expect(contraste(c.primario, c.superficie), greaterThanOrEqualTo(3));
-    // Puntos de estado (no texto): ≥ 3:1 sobre la superficie donde se muestran.
-    for (final p in [c.exito, c.error, c.advertenciaIndicador]) {
-      expect(contraste(p, c.superficie), greaterThanOrEqualTo(3), reason: '$p sobre superficie');
+    final (cl, os) = (coloresClaros, coloresOscuros);
+    // Claro: estados como texto sobre fondo y contenedor, AA.
+    for (final color in [cl.error, cl.exito]) {
+      expect(contraste(color, cl.fondo), greaterThanOrEqualTo(4.5));
     }
-    // El texto sigue legible sobre el fondo de aviso de un dato dudoso.
-    expect(contraste(c.texto, c.avisoFondo), greaterThanOrEqualTo(4.5));
-    expect(contraste(c.textoSecundario, c.avisoFondo), greaterThanOrEqualTo(4.5));
+    expect(contraste(cl.sobrePrimario, cl.primario), greaterThanOrEqualTo(4.5));
+    expect(contraste(cl.primario, cl.contenedor), greaterThanOrEqualTo(4.5));
+    // Excepciones que impone la tabla del diseño (anotadas en el reporte y en la ADR):
+    // gris secundario 2.89:1 sobre el fondo claro, primario 4.14:1 sobre el fondo claro,
+    // en oscuro error/éxito ~3.1–3.9:1 y blanco sobre el primario 3.85:1.
+    expect(contraste(cl.textoSecundario, cl.fondo), greaterThanOrEqualTo(2.8));
+    expect(contraste(cl.primario, cl.fondo), greaterThanOrEqualTo(4));
+    expect(contraste(os.sobrePrimario, os.primario), greaterThanOrEqualTo(3.8));
+    expect(contraste(os.textoSecundario, os.contenedor), greaterThanOrEqualTo(4.5));
   });
 
   test('la tipografía usa Figtree empaquetada y las medidas del sistema', () {
@@ -41,14 +47,20 @@ void main() {
     expect(t.tipografia.tituloPantalla.letterSpacing, -0.5);
     expect(t.tipografia.cuerpo.fontSize, 17);
     expect(t.tipografia.secundario.fontSize, 15);
-    expect([t.medidas.alturaBoton, t.medidas.alturaCampo, t.medidas.alturaFila], [64, 64, 56]);
-    expect([t.radios.tarjeta, t.radios.botonIcono, t.espacios.margenPantalla], [24, 28, 24]);
+    expect([t.medidas.alturaBoton, t.medidas.alturaCampo, t.medidas.alturaFila], [50, 64, 56]);
+    expect([t.medidas.barraNav, t.medidas.fila, t.medidas.botonCirculo, t.medidas.avatarPerfil], [48, 58, 28, 144]);
+    expect([t.medidas.botonNav, t.medidas.iconoNav, t.medidas.iconoChevron, t.radios.grupo], [48, 20, 14, 26]);
+    expect(t.tipografia.tituloEncabezado.fontSize, 28);
+    expect(t.tipografia.tituloEncabezado.fontWeight, FontWeight.w700);
+    expect([t.tipografia.boton.fontSize, t.tipografia.tituloModal.fontSize, t.tipografia.montoGrande.fontSize], [17, 28, 48]);
+    expect([t.radios.tarjeta, t.espacios.margenPantalla, t.espacios.grupo, t.espacios.textoSuelto], [24, 16, 8, 24]);
   });
 
   testWidgets('CobroBotonPrincipal: deshabilitado sin acción y sin toques mientras carga', (tester) async {
     var toques = 0;
     await montar(tester, CobroBotonPrincipal(etiqueta: 'Enviar', alPresionar: () => toques++));
-    expect(tester.getSize(find.byType(FilledButton)).height, 64);
+    expect(tester.getSize(find.byType(FilledButton)).height, 50);
+    expect(tester.widget<FilledButton>(find.byType(FilledButton)).style, isNull); // píldora del tema
     await tester.tap(find.text('Enviar'));
     expect(toques, 1);
 
@@ -90,19 +102,31 @@ void main() {
     expect(find.text('x'), findsNothing);
   });
 
-  testWidgets('CobroScaffoldModal: título, cerrar/volver y pie', (tester) async {
+  testWidgets('CobroPantalla: título, cerrar/volver y pie', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(
       theme: construirTemaCobro(),
-      home: const CobroScaffoldModal(titulo: 'Nueva solicitud', hijos: [Text('cuerpo')], pie: Text('pie')),
+      home: const CobroPantalla(titulo: 'Nueva solicitud', hijos: [Text('cuerpo')], pie: Text('pie'), volver: false),
     ));
     expect(find.text('Nueva solicitud'), findsOneWidget);
     expect(find.byTooltip(TextosCore.cerrar), findsOneWidget);
     expect(find.text('pie'), findsOneWidget);
     await tester.pumpWidget(MaterialApp(
       theme: construirTemaCobro(),
-      home: const CobroScaffoldModal(titulo: 'Clientes', hijos: [], volver: true),
+      home: const CobroPantalla(titulo: 'Clientes', subtitulo: 'Cédula por ambos lados', hijos: []),
     ));
     expect(find.byTooltip(TextosCore.volver), findsOneWidget);
+    // Botón de navegación de 48 a 16 del borde; título a 40 (alineado con los íconos de las filas).
+    expect(tester.getSize(find.byType(CobroBotonNav)), const Size(48, 48));
+    expect(tester.getTopLeft(find.byType(CobroBotonNav)).dx, 16);
+    expect(tester.getTopLeft(find.text('Clientes')).dx, 40);
+    // Subtítulo: como mucho el ancho del título + 10 %, en 2 renglones con elipsis.
+    final sub = tester.widget<Text>(find.text('Cédula por ambos lados'));
+    expect(sub.maxLines, 2);
+    expect(tester.getSize(find.text('Cédula por ambos lados')).width,
+        lessThanOrEqualTo(tester.getSize(find.text('Clientes')).width * 1.1 + 0.5));
   });
 
   testWidgets('CobroZonaCarga: vacía muestra el botón "+" grande; con imágenes, la fila y el estado', (tester) async {

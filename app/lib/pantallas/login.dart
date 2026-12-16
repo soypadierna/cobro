@@ -61,9 +61,12 @@ class _PantallaLoginState extends ConsumerState<PantallaLogin> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Image.asset(config.logoAsset, height: t.medidas.iconoGrande, semanticLabel: config.appName),
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: t.espacios.textoSuelto),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Image.asset(config.logoAsset, height: t.medidas.iconoGrande, semanticLabel: config.appName),
+                    ),
                   ),
                   SizedBox(height: t.espacios.xl),
                   CobroTituloPantalla(config.appName, subtitulo: TextosCore.iniciarSesion),

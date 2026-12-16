@@ -18,6 +18,7 @@ modulos:
   solicitud:
     config:
       metodos: [Efectivo, Transferencia]
+      metodo_por_defecto: Efectivo
       # Tipo de identificación -> imágenes requeridas.
       identificaciones:
         cedula: [cedula_frente, cedula_reverso]

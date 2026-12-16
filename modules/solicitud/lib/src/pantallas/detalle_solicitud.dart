@@ -52,23 +52,13 @@ class _EstadoDetalle extends ConsumerState<PantallaDetalleSolicitud> {
     final s = _s;
     final puedeCorregir = ref.watch(sesionProvider)?.tiene('solicitud.corregir') ?? false;
     if (s == null) {
-      return CobroScaffoldModal(
-        volver: true,
+      return CobroPantalla(
         titulo: TextosSolicitud.misSolicitudes,
         hijos: [if (_cargado) const CobroMensaje(texto: TextosCore.paginaNoEncontrada, tono: CobroTono.neutro)],
       );
     }
-    Widget fila(String titulo, String valor) => Padding(
-          padding: EdgeInsets.symmetric(vertical: t.espacios.s),
-          child: Row(
-            children: [
-              Expanded(child: Text(titulo, style: t.tipografia.secundario.copyWith(color: t.colores.textoSecundario))),
-              Text(valor, style: t.tipografia.cuerpo.copyWith(color: t.colores.texto)),
-            ],
-          ),
-        );
-    return CobroScaffoldModal(
-      volver: true,
+    Widget fila(String titulo, String valor) => CobroFila(etiqueta: titulo, valor: valor, lineasValor: 2);
+    return CobroPantalla(
       titulo: s.nombreCompleto.isEmpty ? TextosSolicitud.solicitudDel(fechaDdMmAaaa(s.creado.toLocal().toIso8601String().substring(0, 10))) : s.nombreCompleto,
       pie: s.estado == EstadoLocal.devuelta && puedeCorregir
           ? CobroBotonPrincipal(
@@ -81,12 +71,15 @@ class _EstadoDetalle extends ConsumerState<PantallaDetalleSolicitud> {
             )
           : null,
       hijos: [
-        Align(
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: t.espacios.textoSuelto),
+          child: Align(
           alignment: Alignment.centerLeft,
           child: CobroEtiquetaEstado(
             key: const Key('solicitud.estado'),
             texto: TextosSolicitud.estado(s.estado),
             tono: tonoEstado(s.estado),
+          ),
           ),
         ),
         SizedBox(height: t.espacios.m),
@@ -98,32 +91,34 @@ class _EstadoDetalle extends ConsumerState<PantallaDetalleSolicitud> {
           ),
           SizedBox(height: t.espacios.m),
         ],
-        if (s.montoSolicitado != null) fila(TextosSolicitud.montoSolicitado, fmt(s.montoSolicitado!)),
-        if (s.montoAprobado != null)
-          Padding(
-            padding: EdgeInsets.symmetric(vertical: t.espacios.s),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(TextosSolicitud.montoAprobado,
-                      style: t.tipografia.secundario.copyWith(color: t.colores.textoSecundario)),
-                ),
-                Text(
+        CobroGrupo(
+          hijos: [
+            if (s.montoSolicitado != null) fila(TextosSolicitud.montoSolicitado, fmt(s.montoSolicitado!)),
+            if (s.montoAprobado != null)
+              CobroFila(
+                etiqueta: TextosSolicitud.montoAprobado,
+                fin: Text(
                   fmt(s.montoAprobado!),
                   key: const Key('solicitud.montoAprobado'),
                   style: t.tipografia.subtitulo.copyWith(color: t.colores.exito),
                 ),
-              ],
+              ),
+            if (s.metodo != null) fila(TextosSolicitud.metodo, s.metodo!),
+            fila(
+              s.fiadores.length > 1 ? TextosSolicitud.fiadores : TextosSolicitud.fiador,
+              s.fiadores.isEmpty ? TextosSolicitud.ninguno : s.fiadores.map((f) => f.nombre).join(', '),
             ),
-          ),
-        if (s.metodo != null) fila(TextosSolicitud.metodo, s.metodo!),
-        fila(TextosSolicitud.fiador, s.fiadorNombre ?? TextosSolicitud.ninguno),
+          ],
+        ),
         if (_docs.isNotEmpty) ...[
           const CobroSeccion(TextosSolicitud.documentos),
-          Wrap(
-            spacing: t.espacios.s,
-            runSpacing: t.espacios.s,
-            children: [for (final d in _docs) CobroChip(etiqueta: TextosSolicitud.tipo(d.tipo))],
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: t.espacios.textoSuelto),
+            child: Wrap(
+              spacing: t.espacios.s,
+              runSpacing: t.espacios.s,
+              children: [for (final d in _docs) CobroChip(etiqueta: TextosSolicitud.tipo(d.tipo))],
+            ),
           ),
         ],
       ],

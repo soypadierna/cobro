@@ -35,8 +35,8 @@ export function solicitudesEnMemoria(): SolicitudesContract & { crearEnviada(mon
       const at = new Date().toISOString();
       datos.set(id, {
         id, estado: 'enviada', nombres: 'N', apellidos: 'A', montoSolicitado: monto, montoAprobado: null,
-        creadoPor: 'prueba', creadoAt: at, actualizadoAt: at, clienteId: null, cedula: '0', fechaNacimiento: '2000-01-01', telefono: null, tipoIdentificacion: 'cedula',
-        metodo: 'Efectivo', fiadorClienteId: null, nota: null, motivo: null, version: 1, documentos: [],
+        creadoPor: 'prueba', creadoAt: at, actualizadoAt: at, clienteId: null, cedula: '0', fechaNacimiento: '2000-01-01', telefono: null, telefonos: [], tipoIdentificacion: 'cedula',
+        metodo: 'Efectivo', fiadores: [], nota: null, motivo: null, version: 1, documentos: [],
         eventos: [{ deEstado: null, aEstado: 'enviada', actor: 'prueba', motivo: null, monto, at }],
       });
       return id;

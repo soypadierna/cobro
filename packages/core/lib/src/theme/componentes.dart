@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../textos/textos_core.dart';
 import 'componentes_datos.dart';
+import 'lista.dart';
 import 'tokens.dart';
 
 // Componentes compartidos del sistema visual (ADR-017). Los módulos arman sus pantallas con
@@ -39,7 +40,8 @@ class CobroContenido extends StatelessWidget {
   }
 }
 
-/// Botón de ícono grande con forma squircle.
+/// Botón circular de navegación o acción (48), con un ícono de Material. Fondo contenedor; con
+/// [primario], el color primario (acción principal de una zona).
 class CobroBotonIcono extends StatelessWidget {
   const CobroBotonIcono({
     super.key,
@@ -62,9 +64,9 @@ class CobroBotonIcono extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = t.colores;
-    final forma = RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(t.radios.botonIcono));
+    const forma = CircleBorder();
     final habilitado = alPresionar != null;
-    final fondo = primario && habilitado ? c.primario : c.superficie;
+    final fondo = primario && habilitado ? c.primario : c.contenedor;
     final frente = primario && habilitado ? c.sobrePrimario : (habilitado ? c.texto : c.textoTerciario);
     return Semantics(
       button: true,
@@ -91,11 +93,12 @@ class CobroBotonIcono extends StatelessWidget {
   }
 }
 
-/// Pantalla modal de pantalla completa: botón cerrar, título grande, contenido desplazable y un
-/// pie fijo (normalmente un [CobroBotonPrincipal]). Con [volver] el botón es "atrás" (pantallas
-/// a las que se navega desde el menú).
-class CobroScaffoldModal extends StatelessWidget {
-  const CobroScaffoldModal({
+/// Pantalla de un flujo (ruta con push, no modal): botón de navegación de 48 arriba a la
+/// izquierda (6 bajo la barra de estado), encabezado 34 más abajo, contenido desplazable 32 bajo
+/// el encabezado y un pie fijo opcional. Margen de pantalla 16; los grupos y textos sueltos ponen
+/// su propia sangría. Con [volver] el botón es "atrás"; si no, "cerrar".
+class CobroPantalla extends StatelessWidget {
+  const CobroPantalla({
     super.key,
     required this.titulo,
     required this.hijos,
@@ -103,7 +106,8 @@ class CobroScaffoldModal extends StatelessWidget {
     this.pie,
     this.alCerrar,
     this.accion,
-    this.volver = false,
+    this.volver = true,
+    this.claveVolver,
   });
 
   final String titulo;
@@ -114,37 +118,16 @@ class CobroScaffoldModal extends StatelessWidget {
   /// Por defecto, Navigator.maybePop.
   final VoidCallback? alCerrar;
 
-  /// Acción opcional arriba a la derecha.
+  /// Acción opcional arriba a la derecha (un [CobroBotonIcono]).
   final Widget? accion;
   final bool volver;
+  final Key? claveVolver;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final e = t.espacios;
     final cerrar = alCerrar ?? () => Navigator.of(context).maybePop();
-    final tituloGrande = Semantics(
-      header: true,
-      child: Text(titulo, style: t.tipografia.tituloPantalla.copyWith(color: t.colores.texto)),
-    );
-    // Modal: título a la izquierda y el botón cerrar (pequeño) a la derecha, en una sola fila.
-    // Con [volver]: botón atrás arriba y el título debajo.
-    final encabezado = volver
-        ? Row(
-            children: [
-              CobroBotonIcono(icono: Icons.arrow_back_rounded, etiqueta: TextosCore.volver, alPresionar: cerrar),
-              const Spacer(),
-              ?accion,
-            ],
-          )
-        : Row(
-            children: [
-              Expanded(child: tituloGrande),
-              SizedBox(width: e.sm),
-              if (accion != null) ...[accion!, SizedBox(width: e.s)],
-              CobroBotonCircular(forma: CobroForma.cruz, etiqueta: TextosCore.cerrar, alPresionar: cerrar),
-            ],
-          );
     return Scaffold(
       backgroundColor: t.colores.fondo,
       body: SafeArea(
@@ -152,27 +135,32 @@ class CobroScaffoldModal extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: EdgeInsets.only(top: volver ? e.s : e.pantallaArriba),
-                child: encabezado,
+              SizedBox(height: e.navArriba),
+              Row(
+                children: [
+                  CobroBotonNav(
+                    key: claveVolver,
+                    forma: volver ? CobroForma.chevronIzquierda : CobroForma.cruz,
+                    etiqueta: volver ? TextosCore.volver : TextosCore.cerrar,
+                    alPresionar: cerrar,
+                  ),
+                  const Spacer(),
+                  ?accion,
+                ],
               ),
               Expanded(
                 child: ListView(
-                  padding: EdgeInsets.only(top: volver ? e.l : e.s, bottom: e.l),
+                  padding: EdgeInsets.only(top: e.encabezadoArriba, bottom: e.l),
                   children: [
-                    if (volver) ...[tituloGrande, SizedBox(height: e.s)],
-                    if (subtitulo != null) ...[
-                      Text(subtitulo!, style: t.tipografia.secundario.copyWith(color: t.colores.textoSecundario)),
-                      SizedBox(height: e.s),
-                    ],
-                    SizedBox(height: e.m),
+                    CobroEncabezado(titulo: titulo, subtitulo: subtitulo),
+                    SizedBox(height: e.grupoArriba),
                     ...hijos,
                   ],
                 ),
               ),
               if (pie != null)
                 Padding(
-                  padding: EdgeInsets.only(top: e.m, bottom: e.pantallaAbajo),
+                  padding: EdgeInsets.only(top: e.m, bottom: e.m),
                   child: pie,
                 ),
             ],
@@ -183,29 +171,15 @@ class CobroScaffoldModal extends StatelessWidget {
   }
 }
 
-/// Título grande de pantalla (32, negrita) para pantallas que no son modales.
+/// Título y subtítulo de una pantalla sin botón de navegación (login, inicio): el mismo
+/// [CobroEncabezado].
 class CobroTituloPantalla extends StatelessWidget {
   const CobroTituloPantalla(this.texto, {super.key, this.subtitulo});
   final String texto;
   final String? subtitulo;
 
   @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Semantics(
-          header: true,
-          child: Text(texto, style: t.tipografia.tituloPantalla.copyWith(color: t.colores.texto)),
-        ),
-        if (subtitulo != null) ...[
-          SizedBox(height: t.espacios.s),
-          Text(subtitulo!, style: t.tipografia.secundario.copyWith(color: t.colores.textoSecundario)),
-        ],
-      ],
-    );
-  }
+  Widget build(BuildContext context) => CobroEncabezado(titulo: texto, subtitulo: subtitulo);
 }
 
 /// Título de sección dentro de una pantalla.
@@ -217,7 +191,7 @@ class CobroSeccion extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Padding(
-      padding: EdgeInsets.only(top: t.espacios.l, bottom: t.espacios.s),
+      padding: EdgeInsets.only(top: t.espacios.l, bottom: t.espacios.s, left: t.espacios.textoSuelto, right: t.espacios.textoSuelto),
       child: Semantics(
         header: true,
         child: Text(texto, style: t.tipografia.subtitulo.copyWith(color: t.colores.texto)),
@@ -248,7 +222,7 @@ class CobroSegmentado<T> extends StatelessWidget {
     return Container(
       height: t.medidas.alturaFila,
       padding: EdgeInsets.all(t.espacios.xs),
-      decoration: BoxDecoration(color: c.superficie, borderRadius: t.radios.pildora),
+      decoration: BoxDecoration(color: c.contenedor, borderRadius: t.radios.pildora),
       child: Row(
         children: [
           for (final o in opciones)
@@ -395,7 +369,9 @@ class CobroCampo extends StatelessWidget {
   }
 }
 
-/// Fila que lleva a otra pantalla (alto 56): ícono, título, valor y chevron.
+/// Fila de un grupo que lleva a otra pantalla: la geometría de [CobroFilaAccion] (alto mínimo 58,
+/// ícono de 24 en gris, texto de 17, valor de 15 y chevron de 14) con un subtítulo opcional. Va
+/// dentro de un [CobroGrupo].
 class CobroFilaNavegable extends StatelessWidget {
   const CobroFilaNavegable({
     super.key,
@@ -416,34 +392,40 @@ class CobroFilaNavegable extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = t.colores;
-    return InkWell(
-      onTap: alTocar,
-      borderRadius: t.radios.bordeM,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: t.medidas.alturaFila),
-        child: Padding(
-          padding: EdgeInsets.symmetric(vertical: t.espacios.s),
-          child: Row(
-            children: [
-              if (icono != null) ...[Icon(icono, color: c.texto, size: t.medidas.icono), SizedBox(width: t.espacios.m)],
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(titulo, style: t.tipografia.cuerpo.copyWith(color: c.texto)),
-                    if (subtitulo != null)
-                      Text(subtitulo!, style: t.tipografia.secundario.copyWith(color: c.textoSecundario)),
-                  ],
+    final e = t.espacios;
+    final m = t.medidas;
+    return Semantics(
+      button: true,
+      label: [titulo, ?subtitulo, ?valor].join(', '),
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: alTocar,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: m.fila),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: e.fila, vertical: subtitulo == null ? 0 : e.s),
+            child: Row(
+              children: [
+                if (icono != null) ...[Icon(icono, color: c.iconoSecundario, size: m.iconoFila), SizedBox(width: e.m)],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.tipografia.fila.copyWith(color: c.texto)),
+                      if (subtitulo != null)
+                        Text(subtitulo!, style: t.tipografia.valorFila.copyWith(color: c.textoSecundario)),
+                    ],
+                  ),
                 ),
-              ),
-              if (valor != null) ...[
-                SizedBox(width: t.espacios.s),
-                Text(valor!, style: t.tipografia.secundario.copyWith(color: c.textoSecundario)),
+                if (valor != null) ...[
+                  SizedBox(width: e.s),
+                  Text(valor!, style: t.tipografia.valorFila.copyWith(color: c.textoSecundario)),
+                ],
+                SizedBox(width: e.s),
+                CobroTrazo(CobroForma.chevronDerecha, tamano: m.iconoChevron, trazo: 2.6, color: c.chevron),
               ],
-              SizedBox(width: t.espacios.xs),
-              Icon(Icons.chevron_right_rounded, color: c.textoTerciario, size: t.medidas.icono),
-            ],
+            ),
           ),
         ),
       ),
@@ -468,7 +450,7 @@ class CobroChip extends StatelessWidget {
       button: alTocar != null,
       selected: seleccionado,
       child: Material(
-        color: seleccionado ? c.primario : c.superficie,
+        color: seleccionado ? c.primario : c.contenedor,
         shape: RoundedRectangleBorder(borderRadius: t.radios.pildora),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -599,12 +581,21 @@ class CobroCasilla extends StatelessWidget {
   }
 }
 
-/// Botón principal (alto 64) con estados deshabilitado (alPresionar null) y cargando.
+/// Botón principal: píldora de alto 50 y ancho completo. Deshabilitado (alPresionar null): fondo
+/// superficie y texto gris. Cargando: indicador gris, deshabilitado. [secundario]: fondo superficie
+/// y texto oscuro (p. ej. "Cancelar").
 class CobroBotonPrincipal extends StatelessWidget {
-  const CobroBotonPrincipal({super.key, required this.etiqueta, required this.alPresionar, this.cargando = false});
+  const CobroBotonPrincipal({
+    super.key,
+    required this.etiqueta,
+    required this.alPresionar,
+    this.cargando = false,
+    this.secundario = false,
+  });
   final String etiqueta;
   final VoidCallback? alPresionar;
   final bool cargando;
+  final bool secundario;
 
   @override
   Widget build(BuildContext context) {
@@ -614,15 +605,13 @@ class CobroBotonPrincipal extends StatelessWidget {
       liveRegion: cargando,
       child: FilledButton(
         onPressed: cargando ? null : alPresionar,
-        style: cargando
-            ? FilledButton.styleFrom(disabledBackgroundColor: c.primario, disabledForegroundColor: c.sobrePrimario)
-            : null,
+        style: secundario ? FilledButton.styleFrom(backgroundColor: c.contenedor, foregroundColor: c.texto) : null,
         child: cargando
             ? SizedBox.square(
-                dimension: t.medidas.icono,
+                dimension: t.medidas.icono - 2,
                 child: CircularProgressIndicator(
-                  strokeWidth: t.espacios.xs / 2 + 1,
-                  color: c.sobrePrimario,
+                  strokeWidth: t.espacios.xs / 2 + 0.5,
+                  color: c.textoSecundario,
                   semanticsLabel: etiqueta,
                 ),
               )
@@ -644,7 +633,7 @@ class CobroEtiquetaEstado extends StatelessWidget {
     final c = t.colores;
     return Container(
       padding: EdgeInsets.symmetric(horizontal: t.espacios.sm, vertical: t.espacios.xs),
-      decoration: BoxDecoration(color: c.superficie, borderRadius: t.radios.pildora),
+      decoration: BoxDecoration(color: c.contenedor, borderRadius: t.radios.pildora),
       child: Text(texto, style: t.tipografia.pequena.copyWith(color: _colorTono(c, tono))),
     );
   }
@@ -670,8 +659,10 @@ class CobroMensaje extends StatelessWidget {
     return Semantics(
       liveRegion: true,
       child: Container(
+        // Es un contenedor: va como un grupo (8 más adentro que el margen, radio 26).
+        margin: EdgeInsets.symmetric(horizontal: t.espacios.grupo),
         padding: EdgeInsets.all(t.espacios.m),
-        decoration: BoxDecoration(color: c.superficie, borderRadius: t.radios.bordeTarjeta),
+        decoration: BoxDecoration(color: c.contenedor, borderRadius: t.radios.bordeGrupo),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

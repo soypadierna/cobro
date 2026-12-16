@@ -14,6 +14,7 @@ import { crearCifradorCampos, type CifradorCampos } from './cripto/campos.js';
 import { slugDeTx, Tenants } from './db/tenants.js';
 import { ErrorApi } from './http/errores.js';
 import type { ModuleContext, ModuloBackend, ModuloCatalogo } from './modules/tipos.js';
+import { crearResolverConfig, rutasConfig } from './rutas/config.js';
 import { rutasCuenta } from './rutas/cuenta.js';
 import { rutasSync } from './sync/rutas.js';
 import { publicarCambio, type ManejadorSync } from './sync/tipos.js';
@@ -88,12 +89,14 @@ export async function construirApp(o: OpcionesApp): Promise<App> {
   });
 
   rutasAuth(app, { cfg, tenants, tokens, proveedores: o.proveedores ?? [new PasswordAuthProvider()] });
-  rutasCuenta(app, autenticar, tenants);
+  const modulos = o.modulos ?? {};
+  const resolverConfig = crearResolverConfig(modulos);
+  rutasCuenta(app, autenticar, tenants, resolverConfig);
+  rutasConfig(app, autenticar, tenants, modulos, resolverConfig);
   rutasArchivos(app, autenticar, cfg);
   rutasSync(app, autenticar, tenants, manejadoresSync);
 
   // Contratos de backend (ADR-015): se validan al arrancar, nunca fallan en una petición.
-  const modulos = o.modulos ?? {};
   const catalogo = new Map((o.catalogo ?? []).map((m) => [m.id, m]));
   const contratos = new Map<NombreContrato, { modulo: string; impl: unknown }>();
   const proveedorDe = new Map<string, string>();
@@ -125,7 +128,7 @@ export async function construirApp(o: OpcionesApp): Promise<App> {
       configCliente: async (db) => {
         const info = await tenants.info(await slugDeTx(db));
         if (!info) throw new ErrorApi(404, 'cliente_no_encontrado');
-        return { config: info.configModulos[id] ?? {}, moneda: info.moneda };
+        return { config: (await resolverConfig.de(db, info, id)).config, moneda: info.moneda };
       },
       campos: async (db) => {
         const slug = await slugDeTx(db);
