@@ -621,13 +621,15 @@ void main() {
     ));
     await tester.tap(find.text('abrir'));
     await asentar(tester);
-    // Modal 8: título, subtítulo, "Seleccionar fotos · Hasta 2" (sin cámara en esta fuente), legal.
+    // Pantalla 8: título, subtítulo, "Seleccionar fotos · Hasta 2" (sin cámara en esta fuente), legal.
     expect(find.text(TextosSolicitud.nueva), findsOneWidget);
     expect(find.text(TextosSolicitud.inicioSubtitulo), findsOneWidget);
     expect(find.byKey(const Key('inicio.camara')), findsNothing);
     expect(find.text(TextosSolicitud.hasta(2)), findsOneWidget);
     expect(find.text(TextosSolicitud.inicioLegal), findsOneWidget);
-    expect(tester.widget<CobroBotonPrincipal>(find.byKey(const Key('inicio.cancelar'))).secundario, isTrue);
+    // Pantalla (no modal): sin "Cancelar", se vuelve con la flecha.
+    expect(find.byKey(const Key('inicio.cancelar')), findsNothing);
+    expect(find.byKey(const Key('inicio.volver')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('inicio.galeria')));
     await esperar(tester, () => find.text(TextosSolicitud.detectandoBordes).evaluate().isNotEmpty);
@@ -673,7 +675,7 @@ void main() {
     await esperar(tester, () => preparador.recibidas.length == 2);
     await tester.tap(find.byKey(const Key('vista.salir')));
     await asentar(tester);
-    await tester.tap(find.byKey(const Key('inicio.cerrar')));
+    await tester.tap(find.byKey(const Key('inicio.volver')));
     await asentar(tester);
     expect(lector.leidas, isEmpty);
     expect(miniaturas(tester), 0);
@@ -855,7 +857,7 @@ void main() {
     await asentar(tester);
     // Se quita esa imagen y se vuelve a pedir el documento.
     expect(find.byKey(const Key('inicio.galeria')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('inicio.cerrar')));
+    await tester.tap(find.byKey(const Key('inicio.volver')));
     await asentar(tester);
     expect(miniaturas(tester), 1);
     expect(find.textContaining(TextosSolicitud.ladoRepetido('reverso')), findsNothing);

@@ -822,7 +822,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     return Column(
       children: [
         Padding(
-          padding: EdgeInsets.symmetric(horizontal: e.m),
+          padding: EdgeInsets.only(left: e.m, top: e.navArriba, right: e.m),
           child: CobroBarraNav(
             titulo: _reenvio ? TextosSolicitud.corregir : TextosSolicitud.nueva,
             alVolver: () => Navigator.of(context).maybePop(),
@@ -876,7 +876,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
               ),
               for (final a in avisos) ...[
                 SizedBox(height: e.s),
-                CobroTextoLegal(a, key: Key('solicitud.aviso.$a'), color: c.error),
+                CobroTextoAyuda(a, key: Key('solicitud.aviso.$a'), color: c.error),
               ],
               SizedBox(height: e.sm),
               CobroGrupo(
@@ -975,7 +975,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     final c = t.colores;
     final e = t.espacios;
     final m = t.medidas;
-    final sangria = e.fila + m.avatarFila + e.sm;
+    final sangria = e.fila + m.avatarFila + e.m;
     final noAptos = [for (final f in _fiadores) if (!(f.estado?.apto ?? true)) f];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1010,7 +1010,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
         // TODO(diseño): un fiador del borrador que dejó de ser apto no tiene diseño propio.
         for (final f in noAptos) ...[
           SizedBox(height: e.s),
-          CobroTextoLegal('${f.fiador.nombre}: ${motivoFiador(f.estado)}', color: c.error),
+          CobroTextoAyuda('${f.fiador.nombre}: ${motivoFiador(f.estado)}', color: c.error),
         ],
       ],
     );
@@ -1026,7 +1026,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
     return Column(
       children: [
         Padding(
-          padding: EdgeInsets.symmetric(horizontal: e.m),
+          padding: EdgeInsets.only(left: e.m, top: e.navArriba, right: e.m),
           child: CobroBarraNav(
             titulo: _reenvio ? TextosSolicitud.corregir : TextosSolicitud.nueva,
             alVolver: () => _irA(1),
@@ -1037,7 +1037,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
             padding: EdgeInsets.fromLTRB(e.m, e.s, e.m, e.m),
             children: [
               Padding(
-                padding: EdgeInsets.fromLTRB(e.xs, e.montoArriba, e.xs, e.perfilAbajo),
+                padding: EdgeInsets.fromLTRB(e.textoSuelto, e.montoArriba, e.textoSuelto, e.perfilAbajo),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1055,7 +1055,7 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
                       ).copyWith(prefixText: _monto.text.isEmpty ? null : prefijoMoneda(_moneda), prefixStyle: estiloMonto),
                     ),
                     // TODO(diseño): el monto fuera de rango no tiene diseño propio.
-                    if (errorMonto != null) CobroTextoLegal(errorMonto, key: const Key('solicitud.errorMonto'), color: c.error),
+                    if (errorMonto != null) CobroTextoAyuda(errorMonto, key: const Key('solicitud.errorMonto'), color: c.error),
                     SizedBox(height: e.s),
                     CobroMenuEmergente<String>(
                       key: const Key('solicitud.metodo'),
@@ -1082,8 +1082,8 @@ class _EstadoNuevaSolicitud extends ConsumerState<PantallaNuevaSolicitud> {
                   ),
                 ],
               ),
-              SizedBox(height: e.sm),
-              CobroTextoLegal(cfg.consentimientoTexto, key: const Key('solicitud.consentimiento')),
+              SizedBox(height: e.ayudaArriba),
+              CobroTextoAyuda(cfg.consentimientoTexto, key: const Key('solicitud.consentimiento')),
             ],
           ),
         ),
@@ -1259,17 +1259,17 @@ class _EstadoModalFiador extends ConsumerState<_ModalFiador> {
               ),
             ],
           ),
-          if (_avisoCrear) ...[SizedBox(height: e.s), const CobroTextoLegal(TextosSolicitud.crearFiadorNoDisponible)],
+          if (_avisoCrear) ...[SizedBox(height: e.s), const CobroTextoAyuda(TextosSolicitud.crearFiadorNoDisponible)],
           SizedBox(height: e.sm),
           Expanded(
             child: ListView(
               padding: EdgeInsets.only(bottom: e.l),
               children: [
                 if (resultados != null && resultados.isEmpty)
-                  const CobroTextoLegal(TextosSolicitud.sinResultados, key: Key('fiador.sinResultados'))
+                  const CobroTextoAyuda(TextosSolicitud.sinResultados, key: Key('fiador.sinResultados'))
                 else if (resultados != null)
                   CobroGrupo(
-                    sangria: e.fila + m.avatarFila + e.sm,
+                    sangria: e.fila + m.avatarFila + e.m,
                     hijos: [
                       for (final (cliente, estado) in resultados)
                         CobroFila(
@@ -1404,12 +1404,15 @@ class _EstadoModalNota extends State<_ModalNota> {
             ],
           ),
           SizedBox(height: e.sm),
-          Wrap(
-            spacing: e.s,
-            runSpacing: e.s,
-            children: [
-              for (final f in widget.frases) CobroChipFrase(key: Key('nota.frase.$f'), texto: f, alTocar: () => _agregar(f)),
-            ],
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: e.grupo),
+            child: Wrap(
+              spacing: e.s,
+              runSpacing: e.s,
+              children: [
+                for (final f in widget.frases) CobroChipFrase(key: Key('nota.frase.$f'), texto: f, alTocar: () => _agregar(f)),
+              ],
+            ),
           ),
         ],
       ),

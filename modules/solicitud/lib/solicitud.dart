@@ -20,7 +20,7 @@ export 'src/captura/captura.dart'
 export 'src/captura/imagen.dart';
 export 'src/extraccion/extractor.dart';
 export 'src/formato.dart';
-export 'src/pantallas/inicio_solicitud.dart' show EtapaImagen, ImagenDocumento, SesionCaptura, mostrarInicioSolicitud;
+export 'src/pantallas/inicio_solicitud.dart' show EntradaNuevaSolicitud, EtapaImagen, ImagenDocumento, PantallaInicioSolicitud, SesionCaptura, mostrarInicioSolicitud;
 export 'src/pantallas/nueva_solicitud.dart' show PantallaNuevaSolicitud;
 export 'src/preparacion/preparacion.dart';
 export 'src/servicio.dart';
@@ -55,14 +55,17 @@ class SolicitudModule implements AppModule {
           path: ruta,
           builder: (_, _) => const PantallaMisSolicitudes(),
           routes: [
-            // Llega desde el modal de inicio con las imágenes ya preparadas y leídas: entra con fundido.
+            // Sin sesión: la pantalla de inicio (8). Con la sesión (las imágenes ya preparadas y
+            // leídas) el paso 1, que reemplaza al inicio y entra con fundido.
             GoRoute(
               path: 'nueva',
-              pageBuilder: (c, s) => cobroPaginaFundido(
-                key: s.pageKey,
-                efectos: c.tokens.efectos,
-                child: PantallaNuevaSolicitud(sesion: s.extra is SesionCaptura ? s.extra! as SesionCaptura : null),
-              ),
+              pageBuilder: (c, s) => s.extra is SesionCaptura
+                  ? cobroPaginaFundido(
+                      key: s.pageKey,
+                      efectos: c.tokens.efectos,
+                      child: PantallaNuevaSolicitud(sesion: s.extra! as SesionCaptura),
+                    )
+                  : MaterialPage(key: s.pageKey, child: const EntradaNuevaSolicitud(ruta: '$ruta/nueva')),
             ),
             GoRoute(
               path: ':id',

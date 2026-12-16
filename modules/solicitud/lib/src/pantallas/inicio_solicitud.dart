@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:cobro_core/cobro_core.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
@@ -12,6 +14,7 @@ import '../preparacion/geometria.dart' show ImagenNoLegible;
 import '../preparacion/preparacion.dart';
 import '../servicio.dart';
 import '../textos.dart';
+import 'nueva_solicitud.dart' show PantallaNuevaSolicitud;
 
 /// Etapa de una imagen del documento. Las de preparación y lectura son las reales del pipeline
 /// (se muestran mientras ocurren, sin tiempos inventados).
@@ -163,32 +166,72 @@ class SesionCaptura extends ChangeNotifier {
   }
 }
 
-/// Modal de inicio de una solicitud (8): tomar o seleccionar las fotos del documento. Abre la
-/// vista previa (13) y devuelve la sesión si el usuario confirma las imágenes; null si cancela.
+/// Abre la pantalla de inicio (8) sobre la actual y devuelve la sesión si el usuario confirma las
+/// imágenes; null si vuelve. (Desde la lista, la ruta `/solicitudes/nueva` la muestra sola.)
 Future<SesionCaptura?> mostrarInicioSolicitud(
   BuildContext context, {
   required ConfigSolicitud cfg,
   required FuenteCaptura fuente,
   required PreparadorDocumento preparador,
   required LectorDocumento lector,
-}) => CobroModal.mostrarGrande<SesionCaptura>(
-  context,
-  builder: (_) => _ModalInicio(cfg: cfg, fuente: fuente, preparador: preparador, lector: lector),
+}) => Navigator.of(context).push<SesionCaptura>(
+  MaterialPageRoute(
+    builder: (c) => PantallaInicioSolicitud(
+      cfg: cfg,
+      fuente: fuente,
+      preparador: preparador,
+      lector: lector,
+      alConfirmar: (sesion) => Navigator.of(c).pop(sesion),
+    ),
+  ),
 );
 
-class _ModalInicio extends StatefulWidget {
-  const _ModalInicio({required this.cfg, required this.fuente, required this.preparador, required this.lector});
+/// Entrada de `/solicitudes/nueva` sin sesión: la pantalla de inicio (8). Al confirmar las imágenes
+/// reemplaza esta ruta por la misma con la sesión (el paso 1, que entra con fundido). Sin config,
+/// la pantalla de la solicitud muestra el error.
+class EntradaNuevaSolicitud extends ConsumerWidget {
+  const EntradaNuevaSolicitud({super.key, required this.ruta});
+  final String ruta;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cfg = ref.watch(configSolicitudProvider);
+    if (cfg == null) return const PantallaNuevaSolicitud();
+    return PantallaInicioSolicitud(
+      cfg: cfg,
+      fuente: ref.watch(fuenteCapturaProvider),
+      preparador: ref.watch(preparadorDocumentoProvider),
+      lector: ref.watch(lectorDocumentoProvider),
+      alConfirmar: (sesion) => GoRouter.of(context).pushReplacement(ruta, extra: sesion),
+    );
+  }
+}
+
+/// Pantalla de inicio de una solicitud (8): tomar o seleccionar las fotos del documento. Abre la
+/// vista previa (13); si el usuario usa las imágenes, entrega la sesión a [alConfirmar] (que pasa
+/// a ser su dueño).
+class PantallaInicioSolicitud extends StatefulWidget {
+  const PantallaInicioSolicitud({
+    super.key,
+    required this.cfg,
+    required this.fuente,
+    required this.preparador,
+    required this.lector,
+    required this.alConfirmar,
+  });
   final ConfigSolicitud cfg;
   final FuenteCaptura fuente;
   final PreparadorDocumento preparador;
   final LectorDocumento lector;
+  final void Function(SesionCaptura sesion) alConfirmar;
 
   @override
-  State<_ModalInicio> createState() => _EstadoModalInicio();
+  State<PantallaInicioSolicitud> createState() => _EstadoInicio();
 }
 
-class _EstadoModalInicio extends State<_ModalInicio> {
-  bool _preparando = false;
+class _EstadoInicio extends State<PantallaInicioSolicitud> {
+  /// La fila tocada mientras se preparan las imágenes (muestra el spinner).
+  bool? _preparandoCamara;
   String? _error;
 
   /// De la galería, hasta las imágenes del primer tipo de identificación (2 con cédula).
@@ -197,7 +240,7 @@ class _EstadoModalInicio extends State<_ModalInicio> {
 
   Future<void> _elegir({required bool camara}) async {
     setState(() {
-      _preparando = true;
+      _preparandoCamara = camara;
       _error = null;
     });
     SesionCaptura? sesion;
@@ -207,91 +250,55 @@ class _EstadoModalInicio extends State<_ModalInicio> {
       sesion = SesionCaptura(cfg: widget.cfg, preparador: widget.preparador, lector: widget.lector)..agregar(capturas);
       final usar = await mostrarVistaPreviaDocumento(context, sesion: sesion, fuente: widget.fuente, camara: camara);
       if (usar == true && mounted) {
-        Navigator.of(context).pop(sesion);
-        sesion = null; // ahora es de quien abrió el modal
+        widget.alConfirmar(sesion);
+        sesion = null; // ahora es de quien la recibe
       }
     } on Exception {
       // TODO(diseño): sin diseño para un error al leer la foto elegida.
       if (mounted) setState(() => _error = TextosSolicitud.errorImagen);
     } finally {
       sesion?.dispose();
-      if (mounted) setState(() => _preparando = false);
+      if (mounted) setState(() => _preparandoCamara = null);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final c = t.colores;
-    final e = t.espacios;
-    final ti = t.tipografia;
-    final etiqueta = ti.fila.copyWith(fontWeight: ti.etiqueta.fontWeight);
-    Widget icono(IconData i) => ExcludeSemantics(child: Icon(i, size: t.medidas.icono, color: c.texto));
-    return Padding(
-      padding: EdgeInsets.fromLTRB(e.modal, e.s, e.modal, e.l),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Align(
-            alignment: Alignment.centerRight,
-            child: CobroBotonNav(
-              key: const Key('inicio.cerrar'),
-              forma: CobroForma.cruz,
-              etiqueta: TextosCore.cerrar,
-              alPresionar: () => Navigator.of(context).pop(),
-            ),
-          ),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: e.textoGrupo),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Semantics(header: true, child: Text(TextosSolicitud.nueva, style: ti.tituloModal.copyWith(color: c.texto))),
-                SizedBox(height: e.xs / 2),
-                Text(TextosSolicitud.inicioSubtitulo, style: ti.subtituloModal.copyWith(color: c.textoSecundario)),
-              ],
-            ),
-          ),
-          SizedBox(height: e.l),
-          CobroGrupo(
-            sangria: e.fila + t.medidas.icono + e.m,
-            hijos: [
-              if (widget.fuente.puedeUsarCamara)
-                CobroFila(
-                  key: const Key('inicio.camara'),
-                  alto: t.medidas.filaOpcion,
-                  inicio: icono(Icons.photo_camera_outlined),
-                  etiqueta: TextosSolicitud.tomarFoto,
-                  estiloEtiqueta: etiqueta,
-                  alTocar: _preparando ? null : () => _elegir(camara: true),
-                ),
-              CobroFila(
-                key: const Key('inicio.galeria'),
-                alto: t.medidas.filaOpcion,
-                inicio: icono(Icons.photo_outlined),
-                etiqueta: TextosSolicitud.seleccionarFotos,
-                estiloEtiqueta: etiqueta,
-                fin: Text(TextosSolicitud.hasta(_maximo), style: ti.nota.copyWith(color: c.textoSecundario)),
-                alTocar: _preparando ? null : () => _elegir(camara: false),
+    final ocupada = _preparandoCamara != null;
+    return CobroPantalla(
+      claveVolver: const Key('inicio.volver'),
+      titulo: TextosSolicitud.nueva,
+      subtitulo: TextosSolicitud.inicioSubtitulo,
+      hijos: [
+        CobroGrupo(
+          sangria: CobroGrupo.sangriaConIcono(t),
+          hijos: [
+            if (widget.fuente.puedeUsarCamara)
+              CobroFilaAccion(
+                key: const Key('inicio.camara'),
+                forma: CobroForma.camara,
+                texto: TextosSolicitud.tomarFoto,
+                cargando: _preparandoCamara == true,
+                alTocar: ocupada ? null : () => _elegir(camara: true),
               ),
-            ],
-          ),
-          SizedBox(height: e.sm),
-          const CobroTextoLegal(TextosSolicitud.inicioLegal),
-          if (_error != null) ...[
-            SizedBox(height: e.s),
-            CobroTextoLegal(_error!, color: c.error),
+            CobroFilaAccion(
+              key: const Key('inicio.galeria'),
+              forma: CobroForma.imagen,
+              texto: TextosSolicitud.seleccionarFotos,
+              valor: TextosSolicitud.hasta(_maximo),
+              cargando: _preparandoCamara == false,
+              alTocar: ocupada ? null : () => _elegir(camara: false),
+            ),
           ],
-          const Spacer(),
-          CobroBotonPrincipal(
-            key: const Key('inicio.cancelar'),
-            etiqueta: TextosSolicitud.cancelar,
-            secundario: true,
-            cargando: _preparando,
-            alPresionar: () => Navigator.of(context).pop(),
-          ),
+        ),
+        SizedBox(height: t.espacios.ayudaArriba),
+        const CobroTextoAyuda(TextosSolicitud.inicioLegal),
+        if (_error != null) ...[
+          SizedBox(height: t.espacios.s),
+          CobroTextoAyuda(_error!, color: t.colores.error),
         ],
-      ),
+      ],
     );
   }
 }

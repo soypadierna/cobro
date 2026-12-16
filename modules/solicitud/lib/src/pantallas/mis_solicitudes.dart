@@ -6,9 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../almacen.dart';
-import '../captura/captura.dart';
 import '../formato.dart';
-import 'inicio_solicitud.dart';
 import '../servicio.dart';
 import '../textos.dart';
 
@@ -59,21 +57,8 @@ class _EstadoMisSolicitudes extends ConsumerState<PantallaMisSolicitudes> {
     await _refrescar();
   }
 
-  /// "+": el modal de inicio pide las fotos del documento; al confirmarlas se abre el paso 1.
-  Future<void> _nueva() async {
-    final cfg = ref.read(configSolicitudProvider);
-    // Sin config la pantalla de la solicitud muestra el error.
-    if (cfg == null) return _abrir('/solicitudes/nueva');
-    final sesion = await mostrarInicioSolicitud(
-      context,
-      cfg: cfg,
-      fuente: ref.read(fuenteCapturaProvider),
-      preparador: ref.read(preparadorDocumentoProvider),
-      lector: ref.read(lectorDocumentoProvider),
-    );
-    if (sesion == null || !mounted) return;
-    await _abrir('/solicitudes/nueva', extra: sesion);
-  }
+  /// "+": la pantalla de inicio pide las fotos del documento; al confirmarlas pasa al paso 1.
+  Future<void> _nueva() => _abrir('/solicitudes/nueva');
 
   @override
   Widget build(BuildContext context) {
@@ -81,8 +66,7 @@ class _EstadoMisSolicitudes extends ConsumerState<PantallaMisSolicitudes> {
     final moneda = ref.watch(buildConfigProvider).moneda;
     final puedeCrear = ref.watch(sesionProvider)?.tiene('solicitud.crear') ?? false;
     final lista = _lista;
-    return CobroScaffoldModal(
-      volver: true,
+    return CobroPantalla(
       titulo: TextosSolicitud.misSolicitudes,
       subtitulo: TextosSolicitud.misSolicitudesDetalle,
       accion: puedeCrear
@@ -98,8 +82,13 @@ class _EstadoMisSolicitudes extends ConsumerState<PantallaMisSolicitudes> {
         if (lista == null)
           const LinearProgressIndicator()
         else if (lista.isEmpty)
-          Text(TextosSolicitud.sinSolicitudes, style: t.tipografia.secundario.copyWith(color: t.colores.textoSecundario))
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: t.espacios.textoSuelto),
+            child: Text(TextosSolicitud.sinSolicitudes, style: t.tipografia.secundario.copyWith(color: t.colores.textoSecundario)),
+          )
         else
+          CobroGrupo(
+            hijos: [
           for (final s in lista)
             CobroFilaNavegable(
               key: Key('solicitudes.${s.id}'),
@@ -112,6 +101,8 @@ class _EstadoMisSolicitudes extends ConsumerState<PantallaMisSolicitudes> {
               ].join(' · '),
               alTocar: () => _abrir(s.estado == EstadoLocal.borrador ? '/solicitudes/${s.id}/corregir' : '/solicitudes/${s.id}'),
             ),
+            ],
+          ),
       ],
     );
   }

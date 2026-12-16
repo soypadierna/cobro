@@ -148,7 +148,7 @@ abstract final class TextosSolicitud {
   static String estado(String e) => estados[e] ?? e;
 
   // ---------------------------------------------------------------- rediseño (modal de inicio, vista previa)
-  static const inicioSubtitulo = 'Agrega la cédula del solicitante por ambos lados';
+  static const inicioSubtitulo = 'Cédula por ambos lados';
   static const seleccionarFotos = 'Seleccionar fotos';
   static String hasta(int n) => 'Hasta $n';
   static const inicioLegal =
